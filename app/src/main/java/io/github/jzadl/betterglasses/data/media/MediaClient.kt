@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.jzadl.betterglasses.core.AppError
 import io.github.jzadl.betterglasses.core.AppResult
 import io.github.jzadl.betterglasses.domain.MediaEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -91,6 +92,11 @@ class MediaClient(private val context: Context) {
             }
             onProgress(written, total)
             AppResult.Success(target.absolutePath)
+        } catch (cancelled: CancellationException) {
+            // A cancelled transfer must not leave a truncated file in the
+            // library, otherwise the UI would offer to play half a video.
+            target.delete()
+            throw cancelled
         } catch (error: IOException) {
             target.delete()
             AppResult.Failure(AppError.Io(error.message ?: "Download interrupted."))

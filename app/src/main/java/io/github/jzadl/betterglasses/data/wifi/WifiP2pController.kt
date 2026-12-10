@@ -9,6 +9,7 @@ import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.jzadl.betterglasses.core.AppError
 import io.github.jzadl.betterglasses.domain.P2pPeer
@@ -110,9 +111,13 @@ class WifiP2pController(
         val config = WifiP2pConfig().apply {
             deviceAddress = address
             wps.setup = WpsInfo.PBC
-            groupOwnerIntent = 0
+            // Stock asks to become group owner on Android 10+. The framework
+            // still negotiates the final role, and both roles are accepted.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                groupOwnerIntent = 15
+            }
         }
-        _status.update { it.copy(error = null) }
+        _status.update { it.copy(error = null, discovering = false) }
         runCatching {
             manager.connect(channel, config, actionListener(
                 onSuccess = { refresh() },
@@ -134,11 +139,24 @@ class WifiP2pController(
         runCatching {
             manager.removeGroup(channel, actionListener(
                 onSuccess = {
-                    _status.update { it.copy(connected = false, groupOwnerAddress = null) }
+                    _status.update {
+                        it.copy(
+                            connected = false,
+                            groupOwnerAddress = null,
+                            peers = emptyList(),
+                        )
+                    }
                 },
                 onFailure = { },
             ))
         }
+    }
+
+    fun cancelConnect() {
+        val manager = manager
+        val channel = channel
+        if (manager == null || channel == null) return
+        runCatching { manager.cancelConnect(channel, actionListener(onSuccess = { refresh() }, onFailure = { })) }
     }
 
     fun clearError() {

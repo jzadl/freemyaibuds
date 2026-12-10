@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.jzadl.betterglasses.domain.AppSettings
 import io.github.jzadl.betterglasses.domain.StreamQuality
+import io.github.jzadl.betterglasses.domain.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -23,6 +24,8 @@ class SettingsStore(private val context: Context) {
         val quality = stringPreferencesKey("stream_quality")
         val onboarding = booleanPreferencesKey("onboarding_done")
         val experimental = booleanPreferencesKey("accepted_experimental")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val dynamicColor = booleanPreferencesKey("dynamic_color")
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data
@@ -39,6 +42,10 @@ class SettingsStore(private val context: Context) {
                     ?: StreamQuality.BALANCED,
                 onboardingDone = preferences[Keys.onboarding] ?: false,
                 acceptedExperimental = preferences[Keys.experimental] ?: false,
+                themeMode = preferences[Keys.themeMode]
+                    ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
+                    ?: ThemeMode.SYSTEM,
+                dynamicColor = preferences[Keys.dynamicColor] ?: true,
             )
         }
 
@@ -66,5 +73,20 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setExperimentalAccepted() {
         context.settingsDataStore.edit { it[Keys.experimental] = true }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.settingsDataStore.edit { it[Keys.themeMode] = mode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.dynamicColor] = enabled }
+    }
+
+    suspend fun resetOnboarding() {
+        context.settingsDataStore.edit {
+            it[Keys.onboarding] = false
+            it.remove(Keys.experimental)
+        }
     }
 }

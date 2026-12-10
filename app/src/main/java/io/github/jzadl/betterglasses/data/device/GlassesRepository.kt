@@ -3,6 +3,8 @@ package io.github.jzadl.betterglasses.data.device
 import android.content.Context
 import io.github.jzadl.betterglasses.core.AppError
 import io.github.jzadl.betterglasses.core.AppResult
+import io.github.jzadl.betterglasses.core.uint16LeAt
+import io.github.jzadl.betterglasses.core.uint32LeAt
 import io.github.jzadl.betterglasses.core.uint8At
 import io.github.jzadl.betterglasses.core.utf8Trimmed
 import io.github.jzadl.betterglasses.data.ble.AbMateTransport
@@ -150,9 +152,12 @@ class GlassesRepository(
         }
     }
 
-    suspend fun refresh() {
-        if (_connection.value is ConnectionState.Ready) requestInfo()
-    }
+    suspend fun refresh(): AppResult<Unit> =
+        if (_connection.value is ConnectionState.Ready) {
+            requestInfo()
+        } else {
+            AppResult.Failure(AppError.Protocol("Connect to the glasses first."))
+        }
 
     suspend fun setBrightness(value: Int): AppResult<Unit> =
         writeConfig(ConfigKey.BRIGHTNESS, Payloads.byte(value)) {
@@ -369,6 +374,38 @@ class GlassesRepository(
 
             is AppResult.Failure -> response
         }
+    }
+
+    private fun parseWifiDirectMac(payload: ByteArray): String? {
+        // 0xF2 carries the six raw MAC bytes. Some firmware revisions send the
+        // same value as text, so accept that shape too.
+        if (payload.size >= 6) {
+            val raw = payload.copyOfRange(0, 6)
+            val looksBinary = raw.any { (it.toInt() and 0xFF) > 0x7E }
+            if (looksBinary || !payload.utf8Trimmed().contains(':')) {
+                return raw.joinToString(":") { byte ->
+                    (byte.toInt() and 0xFF).toString(16).padStart(2, '0').uppercase()
+                }
+            }
+        }
+        val text = payload.utf8Trimmed()
+        return MAC_PATTERN.find(text)?.value?.uppercase()
+    }
+
+    /**
+     * Status payloads are little-endian integers in the stock app. Text
+     * endpoints are handled before this helper runs, so printable multi-byte
+     * payloads are not treated as a status.
+     */
+    private fun statusCode(payload: ByteArray): Int? {
+        if (payload.isEmpty()) return null
+        val printable = payload.all { (it.toInt() and 0xFF) in 0x20..0x7E }
+        if (printable && payload.size > 1) return null
+        return when {
+            payload.size >= 4 -> payload.uint32LeAt(0, -1).toInt()
+            payload.size >= 2 -> payload.uint16LeAt(0, -1)
+            else -> payload[0].toInt() and 0xFF
+        }.takeIf { it >= 0 }
     }
 
     private companion object {

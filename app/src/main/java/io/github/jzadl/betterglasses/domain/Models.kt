@@ -135,10 +135,18 @@ sealed interface LiveState {
     data class Failed(val error: AppError) : LiveState
 }
 
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 data class AppSettings(
     val lastAddress: String? = null,
     val lastName: String? = null,
     val quality: StreamQuality = StreamQuality.BALANCED,
     val onboardingDone: Boolean = false,
     val acceptedExperimental: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
 )
