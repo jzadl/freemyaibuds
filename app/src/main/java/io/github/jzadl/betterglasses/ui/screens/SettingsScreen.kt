@@ -214,6 +214,7 @@ fun SettingsScreen(
                 Card {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         InfoRow("App", "Better Glasses ${BuildConfig.VERSION_NAME}")
+                        InfoRow("Commit", BuildConfig.GIT_SHA.take(7))
                         InfoRow("Build", BuildConfig.BUILD_TYPE)
                         InfoRow("Protocol", "Bluetrum ABMate · Bluetrum 0xFDB3")
                         Text(

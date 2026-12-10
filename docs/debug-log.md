@@ -381,3 +381,31 @@ layer (GATT/RxBle specifics) and that becomes the next trace target.
 Prevention: connection-sequence changes must be verified against the
 stock `InternalConnector` registration order and `internal/a` prepare
 chain, not inferred from individual request classes.
+
+### 2026-12-09 – Diagnostics kept coming from the pre-fix build
+
+Symptom: Two successive "still nothing works" reports carried logs with
+`payload=35B`, `len=25`, swapped MTU labels, and no commit stamp — the
+signature of the pre-fix build (`6c1eca8`), exported after fixed builds
+were already available. All builds shared `versionCode=1` /
+`versionName=1.0.0-debug`, so an older downloaded APK was
+indistinguishable and could be reinstalled over a newer one.
+
+1. Why did the logs not change after fixes? The app under test was not
+   the fixed build.
+2. Why could the wrong APK be installed repeatedly? Identical
+   versionCode/versionName across builds; no visible build identifier.
+3. Why was the error not caught from the exports? The header lacked a
+   commit stamp until the `12fce5f` build.
+
+Root cause: build identity was invisible and versioning allowed silent
+reinstallation of superseded APKs.
+
+Fix: `versionCode` = CI `GITHUB_RUN_NUMBER` (strictly increasing, so
+downgrades are rejected by the installer), debug `versionNameSuffix`
+includes the short commit SHA, Settings → About shows the commit, and
+diagnostics exports already stamp `commit=`.
+
+Prevention: every hardware report must quote the commit from
+Settings → About or the diagnostics header before protocol conclusions
+are drawn from it.

@@ -8,6 +8,10 @@ plugins {
 // exports so a bug report identifies the exact build.
 val gitSha = System.getenv("GITHUB_SHA") ?: "dev"
 
+// CI run number as versionCode: every CI build is a strictly newer APK,
+// so an older downloaded file can never be reinstalled over a newer one.
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+
 android {
     namespace = "io.github.jzadl.betterglasses"
     compileSdk = 35
@@ -16,7 +20,7 @@ android {
         applicationId = "io.github.jzadl.betterglasses"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = ciRunNumber
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
@@ -35,7 +39,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            versionNameSuffix = "-debug-${gitSha.take(7)}"
         }
     }
 
