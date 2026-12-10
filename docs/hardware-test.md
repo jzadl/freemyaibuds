@@ -56,13 +56,10 @@ factory reset / pair-record clearing are not implemented at any step.
 2. **Record video**, watch it run, **Stop**. Recording state on the button
    must flip each time.
 
-## 6. Text push (`0xFA`, new)
+## 6. Text push — skipped
 
-1. Glasses tab → **Text to glasses**: type a short message, check the
-   byte counter, tap **Send**.
-2. Expected: "Text sent to the glasses" and the message appears on the
-   glasses display. Try an emoji and a >320-byte message (counter turns
-   red, Send disabled).
+This hardware has no display, so there is no text-push step (the UI
+section was removed 2026-12-09).
 
 ## 7. Persistent settings (confirmation-gated)
 

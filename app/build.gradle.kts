@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// CI sets GITHUB_SHA; local builds report "dev". Surfaced in diagnostics
+// exports so a bug report identifies the exact build.
+val gitSha = System.getenv("GITHUB_SHA") ?: "dev"
+
 android {
     namespace = "io.github.jzadl.betterglasses"
     compileSdk = 35
@@ -15,6 +19,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         vectorDrawables.useSupportLibrary = true
     }
 

@@ -775,7 +775,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val text = buildString {
             appendLine("Better Glasses diagnostics")
             appendLine("Generated: ${formatter.format(Date())}")
-            appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.BUILD_TYPE}")
+            appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.BUILD_TYPE} commit=${BuildConfig.GIT_SHA.take(7)}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine()

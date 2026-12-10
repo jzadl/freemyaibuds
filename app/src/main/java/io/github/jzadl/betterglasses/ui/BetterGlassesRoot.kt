@@ -172,7 +172,6 @@ fun BetterGlassesRoot(
                     onSetAudioLimit = viewModel::setAudioLimit,
                     onTakePhoto = viewModel::takePhoto,
                     onToggleRecording = viewModel::toggleVideoRecording,
-                    onPushText = viewModel::pushText,
                     onRefresh = viewModel::refreshInfo,
                 )
             }

@@ -73,7 +73,7 @@ Ranking is recorded in `docs/decisions.md` (D-013).
 | Export diagnostics (redacted) | Done | cache file shared through the app FileProvider |
 | Per-device reconnect shortcut | Done | saved address/name, reconnect button on Home |
 | Media file deletion | Done | deletes only files inside the app media folder, with a dialog |
-| Glasses text push (`0xFA`) | Untested | UTF-8 string, 320-byte fragment limit enforced pre-send, fire-and-forget (no response documented); unit tests cover trimming/limits |
+| Glasses text push (`0xFA`) | Out of scope | UI removed 2026-12-09: this hardware has no display (user-confirmed); protocol code retained but unreachable from UI |
 | On-device assistant with pluggable endpoint | Planned | no vendor credentials; design deferred |
 
 ## Unit tests

@@ -198,6 +198,10 @@ class AbMateTransport(
         mtuWaiter = null
         log("mtu started=$mtuStarted negotiated=$negotiatedMtu")
         assembler.reset()
+        // Stock resets hostSeqNum/response state per connection
+        // (DeviceCommManager.reset); mirror it instead of continuing
+        // sequence numbers from a previous session in this process.
+        sequence = 0
         _connected.value = true
         log("connected")
         AppResult.Success(Unit)
