@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (text push implemented; media catalogue parser fixed after CI failures 48450424178/48452233702; hardware bring-up pending — see `docs/hardware-test.md`)
+Last updated: 2026-12-09 (CI green — run 48454350441 produced `better-glasses-debug.apk`; physical AiBuds hardware confirmed advertising as "Ray-Ban Meta"; hardware bring-up in progress — see `docs/hardware-test.md`)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is
@@ -40,7 +40,7 @@ has not been validated against physical glasses.
 | Material 3 / dynamic colour UI | Done | Compose BOM 2024.12, Material You on Android 12+, teal fallback |
 | Navigation and state management | Done | Navigation Compose, one `MainViewModel` fed by repository `StateFlow`s |
 | Permission onboarding (Android 12+) | Done | BLE scan/connect, nearby Wi-Fi, notifications, legacy storage |
-| BLE scan with RSSI list | Untested | standard `BluetoothLeScanner`, radar animation, explicit empty/error states |
+| BLE scan with RSSI list | Untested | standard `BluetoothLeScanner`, radar animation, explicit empty/error states; advertised name read from the scan record, "Ray-Ban Meta" recognised as a glasses hint (confirmed advertisement, 2026-12-09) |
 | Bonding with progress and retry | Untested | `createBond()` + `BOND_STATE_CHANGED`, cancellable UI state |
 | GATT connect + MTU + notify setup | Untested | service `fdb3`, write `ff17`, notify `ff18` |
 | Frame codec and reassembly | Done | pure Kotlin, unit tests cover fragmentation, batching, sequence wrap |
