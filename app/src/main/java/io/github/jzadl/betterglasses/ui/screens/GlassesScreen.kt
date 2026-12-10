@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Glasses
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Videocam
@@ -105,7 +105,7 @@ fun GlassesScreen(
             if (state.connection !is ConnectionState.Ready) {
                 item {
                     EmptyState(
-                        icon = Icons.Outlined.Glasses,
+                        icon = Icons.Outlined.Visibility,
                         title = "Glasses are not connected",
                         body = "Device controls become available after the Bluetooth control link is ready.",
                         actionLabel = "Find glasses",
@@ -123,7 +123,8 @@ fun GlassesScreen(
                     }
                 }
             } else {
-                item { DeviceInfoCard(state.snapshot, state.connection) }
+                val ready = state.connection as ConnectionState.Ready
+                item { DeviceInfoCard(state.snapshot, ready) }
                 item {
                     DisplayControls(
                         snapshot = state.snapshot,
@@ -196,7 +197,7 @@ private fun DeviceInfoCard(
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Outlined.Glasses,
+                    Icons.Outlined.Visibility,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(32.dp),

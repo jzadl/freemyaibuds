@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Glasses
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -56,7 +56,7 @@ private data class Tab(
 private val tabs = listOf(
     Tab("home", "Home", Icons.Outlined.Home),
     Tab("devices", "Devices", Icons.Outlined.Devices),
-    Tab("glasses", "Glasses", Icons.Outlined.Glasses),
+    Tab("glasses", "Glasses", Icons.Outlined.Visibility),
     Tab("media", "Media", Icons.Outlined.Collections),
     Tab("settings", "Settings", Icons.Outlined.Settings),
 )

@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Glasses
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ChipDefaults
@@ -119,7 +119,7 @@ fun LiveScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Icon(
-                    Icons.Outlined.Glasses,
+                    Icons.Outlined.Visibility,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(56.dp),
@@ -160,7 +160,7 @@ private fun LiveSetup(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Icon(
-                Icons.Outlined.Glasses,
+                Icons.Outlined.Visibility,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(64.dp),

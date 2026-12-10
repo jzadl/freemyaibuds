@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BluetoothSearching
-import androidx.compose.material.icons.outlined.Glasses
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Speaker
 import androidx.compose.material.icons.outlined.Stop
@@ -203,7 +203,7 @@ fun DevicesScreen(
                     Card {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                if (device.isGlassesCandidate) Icons.Outlined.Glasses else Icons.Outlined.Headphones,
+                                if (device.isGlassesCandidate) Icons.Outlined.Visibility else Icons.Outlined.Headphones,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )

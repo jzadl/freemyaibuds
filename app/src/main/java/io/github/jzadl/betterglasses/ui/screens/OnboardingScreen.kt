@@ -16,7 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Glasses
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.Button
@@ -67,7 +67,7 @@ fun OnboardingScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Outlined.Glasses,
+                    Icons.Outlined.Visibility,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(40.dp),
@@ -104,7 +104,7 @@ fun OnboardingScreen(
                     )
                     HorizontalDivider()
                     DisclosureRow(
-                        icon = { Icon(Icons.Outlined.Glasses, null, tint = MaterialTheme.colorScheme.primary) },
+                        icon = { Icon(Icons.Outlined.Visibility, null, tint = MaterialTheme.colorScheme.primary) },
                         title = "Only observed commands",
                         body = "The app replays commands seen in the vendor app. It never runs firmware updates, factory resets, or pair-record wipes.",
                     )

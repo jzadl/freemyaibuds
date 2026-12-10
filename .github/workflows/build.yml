@@ -37,6 +37,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The legacy `tools` package no longer exists in the current SDK
+          # repository, and including it makes the action abort. The runner
+          # image already provides cmdline-tools; only platform-tools is needed.
+          packages: platform-tools
 
       - name: Install Android platform
         run: |

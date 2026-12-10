@@ -50,7 +50,8 @@ fun PlayerScreen(
 ) {
     BackHandler { onBack() }
 
-    if (entry == null || entry.localPath == null) {
+    val localPath = entry?.localPath
+    if (entry == null || localPath == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyState(
                 icon = Icons.Outlined.Collections,
@@ -63,7 +64,7 @@ fun PlayerScreen(
         return
     }
 
-    val file = remember(entry.localPath) { File(entry.localPath) }
+    val file = remember(localPath) { File(localPath) }
     val extension = file.extension.lowercase()
     val isImage = extension in setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
 
