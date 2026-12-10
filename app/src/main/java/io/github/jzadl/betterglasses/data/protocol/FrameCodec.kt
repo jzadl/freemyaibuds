@@ -93,12 +93,15 @@ class FrameAssembler {
         // (hardware-confirmed: a `55 AA … A5 5A` packet and `0xFC`
         // debug notifications). Stock's ResponseHandler discards each
         // notification buffer independently, so garbage cannot poison
-        // later frames. We instead scan byte-by-byte for the next
-        // plausible header — type 1..3, fragment index in range, and
-        // (index 0 or a pending slot waiting for it) — preferring one
-        // whose sequence matches the expected counter, and falling
-        // back to the first plausible header when none matches (the
-        // expected counter itself may have desynced after a loss).
+        // later frames. We scan byte-by-byte instead, keeping
+        // split-frame support: a header is plausible when its type and
+        // fragment numbering fit and it starts a message (index 0) or
+        // continues a pending one. Device-originated frames are type
+        // 2 (response) or 3 (notification) — type 1 is phone-to-device
+        // only — so resync candidates must be type 2/3, preferring one
+        // whose sequence matches the expected counter. A plausible
+        // header at the current offset with matching sequence is
+        // accepted directly (any type).
         while (buffer.size - offset >= FrameCodec.HEADER_SIZE) {
             val sequence = buffer[offset].toInt() and 0x0F
             val command = buffer[offset + 1].toInt() and 0xFF
@@ -106,18 +109,24 @@ class FrameAssembler {
             val fragmentByte = buffer[offset + 3].toInt() and 0xFF
             val total = (fragmentByte ushr 4) + 1
             val index = fragmentByte and 0x0F
-            if (!isPlausible(command, type, total, index)) {
-                offset++
-                continue
-            }
-            if (sequence != expectedSeq) {
-                val matching = findPlausibleFrom(buffer, offset + 1, expectedSeq)
-                if (matching >= 0) {
-                    offset = matching
+            val plausibleHere = isPlausible(command, type, total, index, receivingOnly = false)
+            if (!plausibleHere || sequence != expectedSeq) {
+                val exact = findReceivingFrom(buffer, offset + 1, expectedSeq)
+                if (exact >= 0) {
+                    offset = exact
                     continue
                 }
-                // No sequence-matching header ahead: accept this one as
-                // the resync point (below, once its frame is complete).
+                val anyReceiving = findReceivingFrom(buffer, offset + 1, null)
+                if (anyReceiving >= 0) {
+                    offset = anyReceiving
+                    continue
+                }
+                if (!plausibleHere) {
+                    offset++
+                    continue
+                }
+                // Plausible but sequence-mismatched with nothing better
+                // ahead: accept it as the resync point.
             }
             val length = buffer[offset + 4].toInt() and 0xFF
             if (buffer.size - offset < FrameCodec.HEADER_SIZE + length) break
@@ -151,14 +160,15 @@ class FrameAssembler {
         return messages
     }
 
-    private fun isPlausible(command: Int, type: Int, total: Int, index: Int): Boolean {
-        if (type !in 1..3 || index >= total) return false
+    private fun isPlausible(command: Int, type: Int, total: Int, index: Int, receivingOnly: Boolean): Boolean {
+        val typeOk = if (receivingOnly) type in 2..3 else type in 1..3
+        if (!typeOk || index >= total) return false
         if (index == 0) return true
         val slots = pending[Key(command, type, total)] ?: return false
         return slots[index] == null
     }
 
-    private fun findPlausibleFrom(buffer: ByteArray, from: Int, seq: Int): Int {
+    private fun findReceivingFrom(buffer: ByteArray, from: Int, seq: Int?): Int {
         var pos = from
         while (buffer.size - pos >= FrameCodec.HEADER_SIZE) {
             val candidateSeq = buffer[pos].toInt() and 0x0F
@@ -167,7 +177,9 @@ class FrameAssembler {
             val frag = buffer[pos + 3].toInt() and 0xFF
             val total = (frag ushr 4) + 1
             val index = frag and 0x0F
-            if (candidateSeq == seq && isPlausible(candidateCmd, candidateType, total, index)) {
+            if ((seq == null || candidateSeq == seq) &&
+                isPlausible(candidateCmd, candidateType, total, index, receivingOnly = true)
+            ) {
                 return pos
             }
             pos++
