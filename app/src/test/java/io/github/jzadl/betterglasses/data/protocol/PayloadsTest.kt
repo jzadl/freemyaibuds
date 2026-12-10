@@ -115,9 +115,10 @@ class PayloadsTest {
         val payload = Payloads.GLASS_INFO_KEYS
         assertEquals(70, payload.size)
         assertArrayEquals(byteArrayOf(0x01, 0x00, 0x02, 0x00), payload.copyOfRange(0, 4))
-        assertTrue(payload.sliceArray(payload.indices step 2).contentEquals(
+        assertArrayEquals(
             byteArrayOf(0x01, 0x02, 0x05, 0x06),
-        ))
+            ByteArray(4) { payload[it * 2] },
+        )
         assertEquals(0, payload.last())
     }
 
