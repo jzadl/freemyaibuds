@@ -116,6 +116,16 @@ object Payloads {
 }
 
 object DeviceText {
+    fun coprocessorLabel(value: Int?): String = when (value) {
+        null -> "Unknown"
+        0 -> "None"
+        1 -> "QZ V821"
+        2 -> "TX W81X"
+        3 -> "Realtek"
+        4 -> "BlueX"
+        5 -> "USB UVC"
+        else -> "Type $value"
+    }
     fun resolutionLabel(value: Int?): String = when (value) {
         null -> "Unknown"
         0 -> "640 x 480"

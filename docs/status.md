@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (hardware diagnostics proved writes ACKed but zero notifications back; root causes found in stock smali — stock fragments are 15-byte payloads, not 20, and the `0x27` request is `[key, 0x00]` pairs, not a bare key list; both fixed in `6c1eca8` follow-up, retest pending on device)
+Last updated: 2026-12-09 (stock pre-connected sequence replicated — max-packet probe, coprocessor `0xE0`, ensure-bond — after full smali trace; see `docs/debug-log.md` 2026-12-09 entry. Retest on hardware with the commit-stamped build pending.)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is

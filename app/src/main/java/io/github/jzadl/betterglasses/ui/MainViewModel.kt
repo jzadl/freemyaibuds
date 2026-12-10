@@ -788,6 +788,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             appendLine("Serial: ${snapshot.serial?.let(::redact) ?: "unknown"}")
             appendLine("Resolution: ${snapshot.resolution ?: "unknown"}")
             appendLine("Wi-Fi supported: ${snapshot.wifiSupported ?: "unknown"}")
+            appendLine("Coprocessor type: ${snapshot.coprocessorType ?: "unknown"}")
             appendLine("Wi-Fi Direct: enabled=${current.p2p.enabled} connected=${current.p2p.connected}")
             appendLine("Media base: ${current.media.baseUrl?.let(::redactHost) ?: "none"}")
             appendLine("Catalogue size: ${current.media.catalogue.size}")

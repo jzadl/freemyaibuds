@@ -8,7 +8,10 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import io.github.jzadl.betterglasses.core.AppError
 import io.github.jzadl.betterglasses.core.AppResult
@@ -30,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.core.content.ContextCompat
 import io.github.jzadl.betterglasses.core.toHex
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -77,6 +81,19 @@ class AbMateTransport(
      * discovery time (DEFAULT when WRITE is offered, else NO_RESPONSE).
      */
     @Volatile private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+
+    /**
+     * Payload bytes per frame. Starts at the stock default (15); stock
+     * raises it via `setMaxPacketSize(deviceReported)` after probing info
+     * key `0xFF` — mirrored by [setMaxPacketSize].
+     */
+    @Volatile private var fragmentPayloadSize = FrameCodec.DEFAULT_FRAGMENT_SIZE
+
+    fun setMaxPacketSize(totalPacketSize: Int) {
+        val payload = (totalPacketSize - FrameCodec.HEADER_SIZE).coerceIn(10, 240)
+        fragmentPayloadSize = payload
+        log("setMaxPacketSize total=$totalPacketSize fragmentPayload=$payload")
+    }
 
     private val logLines = ArrayDeque<String>()
 
@@ -232,7 +249,7 @@ class AbMateTransport(
             null
         }
 
-        val encoded = FrameCodec.encode(command, payload, sequence)
+        val encoded = FrameCodec.encode(command, payload, sequence, fragmentSize = fragmentPayloadSize)
         sequence = encoded.nextSequence
         log("send cmd=0x${command.toString(16)} payload=${payload.size}B frames=${encoded.frames.size} expectResponse=$expectResponse")
 
@@ -276,6 +293,54 @@ class AbMateTransport(
             AppResult.Failure(AppError.Timeout)
         } else {
             AppResult.Success(message)
+        }
+    }
+
+    /**
+     * Ensures the system bond exists (stock `CreateBondOperation` /
+     * `BondProfileHelper.bind`): no-op when already bonded, otherwise
+     * `createBond()` and wait for the bond-state broadcast.
+     */
+    suspend fun ensureBond(address: String): AppResult<Unit> = withContext(Dispatchers.IO) {
+        val manager = adapter
+            ?: return@withContext AppResult.Failure(AppError.BluetoothUnavailable)
+        val device = runCatching { manager.getRemoteDevice(address) }.getOrElse {
+            return@withContext AppResult.Failure(AppError.DeviceNotFound)
+        }
+        val initial = runCatching { device.bondState }.getOrDefault(BluetoothDevice.BOND_NONE)
+        log("ensureBond bondState=$initial")
+        if (initial == BluetoothDevice.BOND_BONDED) return@withContext AppResult.Success(Unit)
+
+        val waiter = CompletableDeferred<Boolean>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+                @Suppress("DEPRECATION")
+                val changed = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)?.address ?: return
+                if (changed != address) return
+                when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                    BluetoothDevice.BOND_BONDED -> waiter.complete(true)
+                    BluetoothDevice.BOND_NONE -> waiter.complete(false)
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver,
+            IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        try {
+            val started = runCatching { device.createBond() }.getOrDefault(false)
+            log("ensureBond createBond started=$started")
+            val current = runCatching { device.bondState }.getOrDefault(BluetoothDevice.BOND_NONE)
+            if (!started && current != BluetoothDevice.BOND_BONDING) {
+                return@withContext AppResult.Failure(AppError.BondRejected)
+            }
+            val bonded = withTimeoutOrNull(30_000) { waiter.await() } ?: false
+            log("ensureBond result bonded=$bonded")
+            if (bonded) AppResult.Success(Unit) else AppResult.Failure(AppError.BondRejected)
+        } finally {
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 

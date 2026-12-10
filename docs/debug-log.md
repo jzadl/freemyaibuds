@@ -301,3 +301,83 @@ names to the platform order `(mtu, status)` (the hardware log's
 Prevention: Fragment-size and request-encoding constants must be
 verified against the constructor/append code paths, not adjacent
 constants; hardware diagnostics exports are now part of bring-up.
+
+### 2026-12-09 – No answers from the glasses: full stock-connection trace before fixing
+
+Symptom: Battery/firmware/model/volume/Wi-Fi all fail with "The glasses
+did not answer in time" while the glasses are awake and connected.
+`Capture` (photo/record) works. Two diagnostics exports show every GATT
+write ACKed (status 0) and **zero** notifications ever received.
+
+Evidence: Transport logs `better-glasses-20261209-194321.txt` (old build:
+25-byte frames, bare 35-byte info request) and
+`better-glasses-20261209-200317.txt` (same old build — the 20:00 session
+predates the fixed APK, proven by `payload=35B`/`len=25` in its own log).
+A line-by-line trace of the stock connection path in
+`re-work/apktool-full` smali (`InternalConnector`, `BaseConnector`
+impl `wearkit/base/internal/a`, `SimpleBleConnection`,
+`DeviceCommManager`, `RequestHandler`, `ResponseHandler`, builtin
+pre-connected operations) establishes:
+
+- Stock GATT flow: RxBle connect → `requestMtu(515)` → discover →
+  `setupNotification(DEFAULT)` on ff18 → connection created.
+- Stock then runs **pre-connected operations in registration order**
+  before declaring connected: (1) `MaxPacketSizeOperation`, (2)
+  `DeviceCoprocessorOperation`, (3) `CreateBondOperation`.
+- (1) sends `0x27` with payload `[FF 00 A0 00]` (key/zero pairs via
+  `requireInfo`), expects a response, reads key `0xFF` (device max
+  packet size) and calls `setMaxPacketSize(thatValue)`; fragment
+  payload is `packetSize - 5`, starting from the `RequestSplitter(15)`
+  default (20-byte packets).
+- (2) sends `0xE0` with empty payload, expects a response whose first
+  byte is the coprocessor type (0=none, 1=QZ V821, 2=TX W81X,
+  3=Realtek, 4=BlueX, 5=USB UVC).
+- (3) `BondProfileHelper.bind` creates the system bond if not bonded.
+- Every stock request (`Request.withResponse() == true`, the default,
+  with no overrides) expects a response and the queue is serial.
+- `DeviceCommManager.reset()` resets host sequence numbers per
+  connection; `ResponseHandler` tolerates seq mismatches (logs and
+  resyncs) and keys reassembly by `(command, type, total, index)`.
+- `GlassConfigRequest` (0xF7) is plain TLV `[key][len][value]`, and
+  `setGlassVolume` sends key `0x8E` with value `[type, volume]` —
+  byte-identical to our payloads.
+- `RequestHandler` frame format (seq low nibble incrementing per
+  frame, cmd, type=1, `((total-1)<<4)|index`, payload length) matches
+  our `FrameCodec` exactly.
+
+1. Why does every multi-frame command time out? Zero notifications were
+   ever received, so no response ever completed a waiter.
+2. Why would the glasses not respond to our frames? Verified deltas
+   vs stock in the old build: 25-byte frames vs stock 20-byte initial
+   packets, bare key list vs `[key, 0x00]` pairs, and sequence numbers
+   continuing across connections instead of resetting.
+3. Why did single-frame config writes (9 bytes) also time out? Their
+   sequence numbers continued from earlier dropped frames, so even a
+   well-formed frame arrived with an unexpected sequence; and/or the
+   firmware only starts answering after its expected first exchanges.
+4. Why does Capture work anyway? Single small frames (empty/1-byte
+   payloads) fit even the old framing, and capture executes on the
+   glasses regardless of response matching.
+5. Why could our app not see any of this? Phase-1 docs had the wrong
+   fragment size and request encoding, and no transport logging
+   existed until the first hardware session forced it.
+
+Root cause: our connect sequence diverged from stock in three
+confirmed ways (fragment size, device-info encoding, sequence reset —
+fixed in the `5706074`/`bb08f16`/`12fce5f` builds the user had not yet
+installed during the reported session) and one remaining way: we never
+run stock's pre-connected operations (max-packet probe `0x27 [FF,A0]`,
+coprocessor `0xE0`, ensure-bond) that precede all other requests.
+
+Fix: replicate the stock pre-connected sequence in
+`GlassesRepository.connect` in registration order, with the device-
+reported max packet size driving the fragment size (clamped), the
+coprocessor type recorded in the snapshot, and bonding ensured via
+the standard `createBond` + bond-state broadcast. No other behaviour
+changes in this commit, so the next hardware test is decisive: if
+notifications still never arrive, the divergence is below the ABMate
+layer (GATT/RxBle specifics) and that becomes the next trace target.
+
+Prevention: connection-sequence changes must be verified against the
+stock `InternalConnector` registration order and `internal/a` prepare
+chain, not inferred from individual request classes.

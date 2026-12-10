@@ -37,6 +37,8 @@ data class DeviceSnapshot(
     val audioLimitMinutes: Int? = null,
     val wifiSupported: Boolean? = null,
     val authorizationState: String? = null,
+    /** Coprocessor type code from `0xE0` (0=none, 1=QZ V821, 2=TX W81X, 3=Realtek, 4=BlueX, 5=USB UVC). */
+    val coprocessorType: Int? = null,
     val lastUpdated: Long = 0L,
 ) {
     val hasData: Boolean

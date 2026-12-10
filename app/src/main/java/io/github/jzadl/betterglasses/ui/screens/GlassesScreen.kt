@@ -227,6 +227,7 @@ private fun DeviceInfoCard(
             InfoRow("Serial", snapshot.serial ?: "Unknown")
             InfoRow("Resolution", DeviceText.resolutionLabel(snapshot.resolution))
             InfoRow("Wi-Fi support", snapshot.wifiSupported?.let { if (it) "Yes" else "No" } ?: "Unknown")
+            InfoRow("Coprocessor", DeviceText.coprocessorLabel(snapshot.coprocessorType))
             snapshot.authorizationState?.let { InfoRow("Authorization", it) }
         }
     }

@@ -122,6 +122,19 @@ class GlassesRepository(
         _connection.value = ConnectionState.Discovering
         settings.rememberDevice(address, name)
 
+        // Stock pre-connected operations, in registration order
+        // (InternalConnector): max-packet probe, coprocessor info, bond.
+        // Each is best-effort here — failures are logged in diagnostics
+        // and surface as events, but the full info read still runs.
+        probeMaxPacketSize()
+        probeCoprocessor()
+        when (val bond = transport.ensureBond(address)) {
+            is AppResult.Success -> Unit
+            is AppResult.Failure -> _events.tryEmit(
+                "Bluetooth bonding did not complete (${bond.error.userMessage}). Continuing unbonded.",
+            )
+        }
+
         val info = requestInfo()
         _connection.value = ConnectionState.Ready(name, address)
         if (info is AppResult.Failure) {
@@ -129,6 +142,34 @@ class GlassesRepository(
             _events.tryEmit(message)
         }
         return AppResult.Success(Unit)
+    }
+
+    /**
+     * Stock `MaxPacketSizeOperation`: device-info request for keys
+     * `0xFF` (device-reported max packet size) and `0xA0`, then adopt
+     * the reported packet size for fragmentation.
+     */
+    private suspend fun probeMaxPacketSize() {
+        val payload = byteArrayOf(0xFF.toByte(), 0, 0xA0.toByte(), 0)
+        val response = transport.send(CommandId.DEVICE_INFO, payload, timeoutMs = 10_000)
+        if (response is AppResult.Success) {
+            val reported = Tlv.decode(response.value.payload)[0xFF]
+                ?.firstOrNull()?.toInt()?.and(0xFF)
+            if (reported != null && reported > 0) {
+                transport.setMaxPacketSize(reported)
+            }
+        }
+    }
+
+    /** Stock `DeviceCoprocessorOperation`: `0xE0`, empty payload, 1-byte type reply. */
+    private suspend fun probeCoprocessor() {
+        val response = transport.send(CommandId.COPROCESSOR_INFO, Payloads.empty(), timeoutMs = 10_000)
+        if (response is AppResult.Success) {
+            val code = response.value.payload.firstOrNull()?.toInt()?.and(0xFF)
+            if (code != null) {
+                _snapshot.update { it.copy(coprocessorType = code) }
+            }
+        }
     }
 
     suspend fun requestInfo(): AppResult<Unit> {

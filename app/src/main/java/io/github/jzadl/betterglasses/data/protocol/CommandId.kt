@@ -24,6 +24,7 @@ object CommandId {
     const val GLASS_MODEL = 0x86
     const val AUTHORIZATION_INFO = 0x8B
     const val TAKE_PHOTO = 0xE1
+    const val COPROCESSOR_INFO = 0xE0
     const val CAMERA_OFF = 0xE2
     const val START_VIDEO = 0xE4
     const val SET_WIFI_CONFIG = 0xE6

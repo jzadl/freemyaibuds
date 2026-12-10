@@ -24,7 +24,11 @@ Connection sequence observed in `InternalConnector`:
 3. Discover services.
 4. Enable notifications on `ff18` (CCCD `00002902-...`).
 5. Request MTU 247 (the stock code tolerates refusal and keeps the default 23).
-6. Optionally create a bond so classic profiles (HFP/A2DP) can attach.
+6. Stock then runs pre-connected operations before declaring connected,
+   in this order: max-packet probe (`0x27` keys `FF`+`A0`, adopt the
+   reported packet size), coprocessor probe (`0xE0` empty), and bond
+   creation if not bonded. Better Glasses replicates this sequence
+   (D-023). Fragment payload starts at the stock default of 15 bytes.
 
 ## Frame format
 
@@ -186,7 +190,7 @@ reported by the device. Writing volume uses config key `0x8E` for glasses.
 | `B3` | Translate | TLV | request/notify |
 | `BC` | Device live stream | — | notify |
 | `BD` | Camera picture push | image | notify |
-| `E0` | Coprocessor info | TLV | request |
+| `E0` | Coprocessor info | empty; reply 1 byte type code | request |
 | `E1` | Take photo | `[mode]` | request |
 | `E2` | Turn camera subsystem off | none | request |
 | `E3` | AI picture push | image | notify |

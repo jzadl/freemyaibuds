@@ -245,3 +245,22 @@ by the firmware as garbage TLV. Either defect alone can make the
 firmware silently drop the message; both are fixed to match stock.
 Adopting the device-reported packet size is deferred — 15-byte
 fragments work at any reported size.
+
+## D-023 – Replicate stock pre-connected operations on connect
+
+**Decision:** After GATT connect + notify + MTU, run stock's pre-connected
+operations in registration order before the first user request:
+(1) max-packet probe — `0x27` with `[FF 00 A0 00]`, adopt the key-`0xFF`
+reported packet size as the fragment size (`packet - 5`, clamped);
+(2) coprocessor probe — `0xE0` empty, record the 1-byte type;
+(3) ensure system bond (`createBond` + wait, no-op if bonded).
+All three are best-effort (logged, non-fatal); sequence numbers reset
+to 0 per connection, matching `DeviceCommManager.reset()`.
+
+**Why:** A full trace of the stock connector (`InternalConnector`
+registration order, `internal/a` prepare chain, `SimpleBleConnection`,
+builtin operations) showed these exchanges always precede every other
+request, and two earlier divergences (fragment size, request encoding)
+had already been proven harmful on hardware. Replicating the exact
+stock sequence removes the last known ABMate-layer delta, so the next
+hardware test either works or isolates the fault below that layer.
