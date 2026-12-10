@@ -116,17 +116,17 @@ class FrameAssembler {
                     offset = exact
                     continue
                 }
-                val anyReceiving = findReceivingFrom(buffer, offset + 1, null)
-                if (anyReceiving >= 0) {
-                    offset = anyReceiving
-                    continue
-                }
                 if (!plausibleHere) {
+                    val anyReceiving = findReceivingFrom(buffer, offset + 1, null)
+                    if (anyReceiving >= 0) {
+                        offset = anyReceiving
+                        continue
+                    }
                     offset++
                     continue
                 }
-                // Plausible but sequence-mismatched with nothing better
-                // ahead: accept it as the resync point.
+                // Plausible but sequence-mismatched with no better
+                // candidate ahead: accept it as the resync point.
             }
             val length = buffer[offset + 4].toInt() and 0xFF
             if (buffer.size - offset < FrameCodec.HEADER_SIZE + length) break
