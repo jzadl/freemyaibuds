@@ -194,6 +194,7 @@ fun BetterGlassesRoot(
                         navController.navigate("player")
                     },
                     onDelete = viewModel::deleteMedia,
+                    onAutoSyncCheck = viewModel::maybeAutoSync,
                 )
             }
 
@@ -205,6 +206,9 @@ fun BetterGlassesRoot(
                     onSetThemeMode = viewModel::setThemeMode,
                     onSetDynamicColor = viewModel::setDynamicColor,
                     onSetQuality = viewModel::setStreamQuality,
+                    onSetSyncInterval = viewModel::setMediaSyncInterval,
+                    onSetDeleteAfterSync = viewModel::setDeleteAfterSync,
+                    onSyncNow = viewModel::syncNow,
                     onExportDiagnostics = viewModel::exportDiagnostics,
                     onResetOnboarding = viewModel::resetOnboarding,
                     onForgetDevice = viewModel::forgetDevice,

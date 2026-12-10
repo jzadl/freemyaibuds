@@ -151,4 +151,10 @@ data class AppSettings(
     val acceptedExperimental: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    /** Media auto-sync interval in minutes; 0 = off. */
+    val mediaSyncIntervalMinutes: Int = 0,
+    /** Delete synced files from the glasses storage after download. */
+    val deleteAfterSync: Boolean = true,
+    /** Epoch millis of the last completed media sync; 0 = never. */
+    val lastSyncAt: Long = 0L,
 )

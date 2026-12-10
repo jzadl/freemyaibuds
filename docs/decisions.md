@@ -264,3 +264,26 @@ request, and two earlier divergences (fragment size, request encoding)
 had already been proven harmful on hardware. Replicating the exact
 stock sequence removes the last known ABMate-layer delta, so the next
 hardware test either works or isolates the fault below that layer.
+
+## D-024 – Assembler resync, media auto-sync with delete-after-download
+
+**Decision:** (1) `FrameAssembler` resynchronises byte-by-byte past
+bytes that cannot start a valid ABMate header (type 1–3, fragment
+index < total), retaining split-frame residual. (2) Media can
+auto-sync on an interval (Off/15m/1h/6h, default Off, checked on
+connect-ready and on Media screen entry) or on demand (Sync now);
+present files are skipped by basename. (3) After a successful
+download, the file is deleted from the glasses with stock
+`DeleteFileRequest` (`0xEB` + UTF-8 name) when the
+delete-after-download setting is on (default on, user-requested
+2026-12-09).
+
+**Why:** Hardware log `better-glasses-20261209-204859.txt` proved a
+foreign packet (`55 AA … A5 5A`) plus periodic `0xFC` debug
+notifications permanently misalign offset-based parsing — the `0xE6`
+reply was received but never assembled, cascading into every
+Wi-Fi Direct failure. Stock avoids this by discarding each
+notification buffer independently; byte-wise resync keeps correct
+split-frame handling (needed when MTU < device packet size) without
+inheriting misalignment. Auto-sync + delete-after-download was an
+explicit user requirement; the interval gates the Wi-Fi session cost.

@@ -289,17 +289,18 @@ private fun QuickAction(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp),
             )
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

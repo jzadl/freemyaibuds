@@ -105,6 +105,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     private var mediaJob: Job? = null
     private var transferJob: Job? = null
 
+    /** When true, the next loaded catalogue triggers a sync of missing files. */
+    private var pendingSync = false
+
     init {
         viewModelScope.launch {
             container.settings.settings.collect { settings ->
@@ -114,6 +117,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.glasses.connection.collect { connection ->
                 _state.update { it.copy(connection = connection) }
+                if (connection is ConnectionState.Ready) maybeAutoSync()
             }
         }
         viewModelScope.launch {
@@ -422,6 +426,10 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                                 )
                             }
                             notify("Media catalogue loaded: ${catalogue.value.size} file(s).")
+                            if (pendingSync) {
+                                pendingSync = false
+                                syncMissing(base.value)
+                            }
                         }
                     }
                 }
@@ -474,7 +482,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
     fun download(name: String) {
         if (state.value.media.transfer.running) return notify("A transfer is already running.", true)
         val base = state.value.media.baseUrl ?: return notify("Start the media session first.", true)
-        transferJob = viewModelScope.launch { runTransfer(base, listOf(name)) }
+        transferJob = viewModelScope.launch {
+            runTransfer(base, listOf(name), deleteFromGlasses = state.value.settings.deleteAfterSync)
+        }
     }
 
     fun downloadAll() {
@@ -482,7 +492,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         val media = state.value.media
         val base = media.baseUrl ?: return notify("Start the media session first.", true)
         if (media.catalogue.isEmpty()) return notify("The catalogue is empty.", true)
-        transferJob = viewModelScope.launch { runTransfer(base, media.catalogue) }
+        transferJob = viewModelScope.launch {
+            runTransfer(base, media.catalogue, deleteFromGlasses = state.value.settings.deleteAfterSync)
+        }
     }
 
     fun cancelTransfer() {
@@ -529,6 +541,41 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setStreamQuality(quality: StreamQuality) {
         viewModelScope.launch { container.settings.setQuality(quality) }
+    }
+
+    fun setMediaSyncInterval(minutes: Int) {
+        viewModelScope.launch { container.settings.setMediaSyncInterval(minutes) }
+    }
+
+    fun setDeleteAfterSync(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setDeleteAfterSync(enabled) }
+    }
+
+    /** Starts a sync now: opens the session if needed, else syncs the open catalogue. */
+    fun syncNow() {
+        if (state.value.media.transfer.running) return notify("A transfer is already running.", true)
+        val base = state.value.media.baseUrl
+        if (base != null) {
+            viewModelScope.launch { syncMissing(base) }
+        } else {
+            pendingSync = true
+            startMediaSession()
+        }
+    }
+
+    /** Starts an automatic sync when the configured interval has elapsed. */
+    fun maybeAutoSync() {
+        val current = state.value
+        val interval = current.settings.mediaSyncIntervalMinutes
+        if (interval <= 0) return
+        if (current.connection !is ConnectionState.Ready) return
+        if (mediaJob?.isActive == true || transferJob?.isActive == true) return
+        if (current.media.baseUrl != null || current.media.startingSession) return
+        val last = current.settings.lastSyncAt
+        val due = last == 0L || System.currentTimeMillis() - last >= interval * 60_000L
+        if (!due) return
+        pendingSync = true
+        startMediaSession()
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -618,7 +665,40 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         return null
     }
 
-    private suspend fun runTransfer(base: String, files: List<String>) {
+    private suspend fun syncMissing(base: String) {
+        val localNames = container.media.library()
+            .map { it.name.substringAfterLast('/').substringAfterLast('\\') }
+            .toSet()
+        val missing = state.value.media.catalogue.filter { entry ->
+            entry.substringAfterLast('/').substringAfterLast('\\') !in localNames
+        }
+        if (missing.isEmpty()) {
+            recordSync()
+            notify("Media already synced — nothing new on the glasses.")
+            viewModelScope.launch { endMediaSession() }
+            return
+        }
+        runTransfer(
+            base = base,
+            files = missing,
+            deleteFromGlasses = state.value.settings.deleteAfterSync,
+            onComplete = {
+                recordSync()
+                viewModelScope.launch { endMediaSession() }
+            },
+        )
+    }
+
+    private fun recordSync() {
+        viewModelScope.launch { container.settings.setLastSyncAt(System.currentTimeMillis()) }
+    }
+
+    private suspend fun runTransfer(
+        base: String,
+        files: List<String>,
+        deleteFromGlasses: Boolean = false,
+        onComplete: (() -> Unit)? = null,
+    ) {
         val total = files.size
         try {
             _state.update {
@@ -674,6 +754,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     notify(result.error.userMessage, true)
                     return
                 }
+                if (deleteFromGlasses) {
+                    when (val deleted = container.glasses.deleteGlassesFile(name)) {
+                        is AppResult.Success -> Unit
+                        is AppResult.Failure -> notify(
+                            "Downloaded $name, but it could not be deleted from the glasses: ${deleted.error.userMessage}",
+                            true,
+                        )
+                    }
+                }
             }
             _state.update {
                 it.copy(
@@ -686,6 +775,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
             notify("Downloaded $total file(s).")
+            onComplete?.invoke()
         } finally {
             _state.update {
                 it.copy(
@@ -783,6 +873,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             appendLine("Saved device: ${redact(current.settings.lastAddress.orEmpty())}")
             appendLine("Glasses name: ${current.settings.lastName.orEmpty()}")
             appendLine("Battery: ${snapshot.batteryPercent ?: "unknown"}")
+            appendLine("Volume: ${snapshot.volume?.display ?: "unknown"}")
             appendLine("Firmware: ${snapshot.firmware ?: "unknown"}")
             appendLine("Model: ${snapshot.model ?: "unknown"}")
             appendLine("Serial: ${snapshot.serial?.let(::redact) ?: "unknown"}")

@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (stock pre-connected sequence replicated — max-packet probe, coprocessor `0xE0`, ensure-bond — after full smali trace; see `docs/debug-log.md` 2026-12-09 entry. Retest on hardware with the commit-stamped build pending.)
+Last updated: 2026-12-09 (correct build `4b490ae` verified on hardware: probe/coprocessor/info/photo/volume round-trips work; assembler resync for foreign packets, binary firmware formatting, FlowRow layouts, and media auto-sync+delete-after-download implemented — hardware retest pending; see `docs/debug-log.md`)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is
@@ -51,9 +51,9 @@ has not been validated against physical glasses.
 | Recording time limits | Untested | config keys `0x82`, `0x83` |
 | Take photo | Done | `0xE1`; hardware-confirmed working 2026-12-09 (single-frame command answered even before the fragment-size fix) |
 | Start / stop video recording | Done | `0xE4` / `0xFB`; hardware-confirmed working 2026-12-09 |
-| Wi-Fi Direct + RTSP live view | Untested | `0xE6` → `0xF2` → P2P → `0xE8`; Media3 RTSP over TCP |
+| Wi-Fi Direct + RTSP live view | Untested | `0xE6` replies now assemble reliably after resync fix; `0xF2`/RTSP still to confirm on hardware | `0xE6` → `0xF2` → P2P → `0xE8`; Media3 RTSP over TCP |
 | Live snapshot to gallery | Untested | `PixelCopy` from the player surface into MediaStore |
-| Media catalogue + download | Untested | HTTP base from `0xE7`, catalogue parser, cancellable transfers |
+| Media catalogue + download | Untested | auto-sync interval + delete-after-download (`0xEB`) implemented; untested end-to-end until Wi-Fi session confirms | HTTP base from `0xE7`, catalogue parser, cancellable transfers |
 | Local media library and playback | Done | Media3/ExoPlayer for video, `BitmapFactory` for images |
 | Bluetooth devices hub | Untested | scan, bond, A2DP/HFP profile state, P2P peer list |
 | Active audio output display | Untested | `AudioManager.getDevices`, `setCommunicationDevice` on API 31+ |

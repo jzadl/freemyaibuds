@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.jzadl.betterglasses.domain.AppSettings
@@ -26,6 +28,9 @@ class SettingsStore(private val context: Context) {
         val experimental = booleanPreferencesKey("accepted_experimental")
         val themeMode = stringPreferencesKey("theme_mode")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
+        val syncIntervalMinutes = intPreferencesKey("media_sync_interval_minutes")
+        val deleteAfterSync = booleanPreferencesKey("delete_after_sync")
+        val lastSyncAt = longPreferencesKey("last_sync_at")
     }
 
     val settings: Flow<AppSettings> = context.settingsDataStore.data
@@ -46,6 +51,9 @@ class SettingsStore(private val context: Context) {
                     ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
                     ?: ThemeMode.SYSTEM,
                 dynamicColor = preferences[Keys.dynamicColor] ?: true,
+                mediaSyncIntervalMinutes = preferences[Keys.syncIntervalMinutes] ?: 0,
+                deleteAfterSync = preferences[Keys.deleteAfterSync] ?: true,
+                lastSyncAt = preferences[Keys.lastSyncAt] ?: 0L,
             )
         }
 
@@ -81,6 +89,18 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.dynamicColor] = enabled }
+    }
+
+    suspend fun setMediaSyncInterval(minutes: Int) {
+        context.settingsDataStore.edit { it[Keys.syncIntervalMinutes] = minutes.coerceAtLeast(0) }
+    }
+
+    suspend fun setDeleteAfterSync(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.deleteAfterSync] = enabled }
+    }
+
+    suspend fun setLastSyncAt(epochMillis: Long) {
+        context.settingsDataStore.edit { it[Keys.lastSyncAt] = epochMillis }
     }
 
     suspend fun resetOnboarding() {

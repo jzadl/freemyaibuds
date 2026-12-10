@@ -101,6 +101,36 @@ class FrameCodecTest {
     }
 
     @Test
+    fun `foreign packet bytes are skipped and following frames resync`() {
+        // Hardware captures a non-ABMate packet on ff18 between frames.
+        val foreign = byteArrayOf(
+            0x55, 0xAA.toByte(), 0x00, 0x00, 0x06, 0x10, 0x00,
+            0xF0.toByte(), 0x60, 0x00, 0x00, 0xA5.toByte(), 0x5A,
+        )
+        val frame = FrameCodec.encode(0xE6, byteArrayOf(0), 3, type = CommandId.TYPE_RESPONSE).frames.single()
+        val next = FrameCodec.encode(0x27, byteArrayOf(9, 9), 4, type = CommandId.TYPE_RESPONSE).frames.single()
+
+        val assembler = FrameAssembler()
+        val messages = assembler.offer(foreign + frame + next)
+
+        assertEquals(2, messages.size)
+        assertEquals(0xE6, messages[0].command)
+        assertEquals(0x27, messages[1].command)
+    }
+
+    @Test
+    fun `foreign packet split across notifications still resyncs`() {
+        val foreign = byteArrayOf(0x55, 0xAA.toByte(), 0x00, 0x01, 0x02, 0x03)
+        val frame = FrameCodec.encode(0xE0, byteArrayOf(1), 1, type = CommandId.TYPE_RESPONSE).frames.single()
+
+        val assembler = FrameAssembler()
+        assertTrue(assembler.offer(foreign).isEmpty())
+        val messages = assembler.offer(frame)
+        assertEquals(1, messages.size)
+        assertEquals(0xE0, messages[0].command)
+    }
+
+    @Test
     fun `reset discards partial data`() {
         val assembler = FrameAssembler()
         val fragment = FrameCodec.encode(0xE7, ByteArray(40), 0).frames.first()

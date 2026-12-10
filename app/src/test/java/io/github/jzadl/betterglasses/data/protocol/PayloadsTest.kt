@@ -111,6 +111,21 @@ class PayloadsTest {
     }
 
     @Test
+    fun `binary firmware version formats as dotted decimal`() {
+        // Hardware capture: key 0x02 = 01 00 01 00.
+        val payload = Tlv.encode(listOf(ConfigKey.FIRMWARE to byteArrayOf(1, 0, 1, 0)))
+        val snapshot = Payloads.parseDeviceInfo(payload, DeviceSnapshot())
+        assertEquals("1.0.1", snapshot.firmware)
+    }
+
+    @Test
+    fun `volume falls back to key 0x8E single byte`() {
+        val payload = Tlv.encode(listOf(ConfigKey.VOLUME_LEVEL to byteArrayOf(42)))
+        val snapshot = Payloads.parseDeviceInfo(payload, DeviceSnapshot())
+        assertEquals(42, snapshot.volume?.media)
+    }
+
+    @Test
     fun `glass info request encodes key zero pairs`() {
         val payload = Payloads.GLASS_INFO_KEYS
         assertEquals(70, payload.size)

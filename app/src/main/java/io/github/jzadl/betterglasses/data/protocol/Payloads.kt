@@ -74,6 +74,9 @@ object Payloads {
     /** Maximum push-text payload the frame codec can fragment (16 x 20). */
     const val MAX_PUSH_TEXT_BYTES: Int = 16 * FrameCodec.DEFAULT_FRAGMENT_SIZE
 
+    /** Stock `DeleteFileRequest`: bare UTF-8 file name as payload. */
+    fun deleteFile(fileName: String): ByteArray = fileName.toByteArray(Charsets.UTF_8)
+
     fun parseVolume(payload: ByteArray): VolumeState? {
         if (payload.isEmpty()) return null
         if (payload.size >= 3) {
@@ -95,12 +98,29 @@ object Payloads {
         fun bool(key: Int): Boolean? = tlv[key]?.takeIf { it.isNotEmpty() }?.let { it.uint8At(0) != 0 }
         fun text(key: Int): String? = tlv[key]?.takeIf { it.isNotEmpty() }?.asAscii()?.takeIf { it.isNotBlank() }
 
+        // Key 0x02 is a binary version (hardware: 01 00 01 00), not text.
+        // Printable payloads stay text; anything else is dotted decimal
+        // with trailing zero components trimmed (01 00 01 00 -> "1.0.1").
+        fun firmwareText(): String? {
+            val raw = tlv[ConfigKey.FIRMWARE]?.takeIf { it.isNotEmpty() } ?: return previous.firmware
+            val printable = raw.all { (it.toInt() and 0xFF) in 0x20..0x7E }
+            if (printable) return text(ConfigKey.FIRMWARE) ?: previous.firmware
+            val parts = raw.map { (it.toInt() and 0xFF).toString() }.dropLastWhile { it == "0" }
+            return (parts.ifEmpty { listOf("0") }).joinToString(".")
+        }
+
         return previous.copy(
             batteryPercent = int(ConfigKey.BATTERY)?.coerceIn(0, 100) ?: previous.batteryPercent,
-            firmware = text(ConfigKey.FIRMWARE) ?: previous.firmware,
+            firmware = firmwareText(),
             model = text(ConfigKey.MODEL) ?: previous.model,
             serial = text(ConfigKey.SERIAL) ?: previous.serial,
-            volume = tlv[ConfigKey.VOLUME]?.let { parseVolume(it) } ?: previous.volume,
+            volume = tlv[ConfigKey.VOLUME]?.let { parseVolume(it) }
+                ?: tlv[ConfigKey.VOLUME_LEVEL]?.takeIf { it.isNotEmpty() }?.let { level ->
+                    // Key 0x8E carries the current media volume as one byte.
+                    val value = level.uint8At(0).coerceIn(0, 100)
+                    VolumeState(value, value, value)
+                }
+                ?: previous.volume,
             brightness = int(ConfigKey.BRIGHTNESS) ?: previous.brightness,
             screenOn = bool(ConfigKey.SCREEN_SWITCH) ?: previous.screenOn,
             resolution = int(ConfigKey.RESOLUTION) ?: previous.resolution,

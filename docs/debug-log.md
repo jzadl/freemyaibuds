@@ -409,3 +409,64 @@ diagnostics exports already stamp `commit=`.
 Prevention: every hardware report must quote the commit from
 Settings → About or the diagnostics header before protocol conclusions
 are drawn from it.
+
+### 2026-12-09 – Correct build runs; frames parse but responses get lost, UI overflows
+
+Symptom: On build `4b490ae` the probe (`0x27 [FF,A0]`), coprocessor
+(`0xE0` = 1/QZ V821), full device-info (battery 85, model E1769), photo
+and volume writes (`0xF7` echo replies) all round-trip — yet the user
+reports no firmware, no volume value, Wi-Fi Direct always failing with
+"glasses could not be found", and several squeezed/off-layout rows.
+
+Evidence: Transport log `better-glasses-20261209-204859.txt`. After the
+info response, a foreign 13-byte packet (`55 AA … A5 5A`, not an ABMate
+frame) and periodic `0xFC` debug notifications (payload contains ASCII
+"BATT…"/"LOGI…") enter the stream. The `0xE6` reply at 20:47:07 appears
+in the raw notify log with **no** following "assembled" line (the
+pending waiter timed out); the identical reply at 20:48:03 assembled
+fine. Info response key `0x02` is binary (`01 00 01 00`), rendered as
+control characters by the ASCII firmware parser. Key `0x06` volume is
+a single byte (50).
+
+1. Why does Wi-Fi Direct always fail? `ensureWifiSession` needs the
+   `0xE6` response and then a `0xF2` notification; both must survive
+   `FrameAssembler`.
+2. Why do some replies never reach their waiter? The assembler keeps
+   a cross-notification residual and parses at a fixed offset; after
+   the foreign `55 AA` packet, its parse position is shifted, so
+   subsequent real frames are consumed as garbage headers until
+   chance realignment.
+3. Why does stock not suffer this? `ResponseHandler` parses each
+   notification buffer independently and discards trailing incomplete
+   bytes, so a foreign packet can only corrupt its own buffer, never
+   the stream position. (Frames are one-per-notification at stock's
+   20-byte packet size.)
+4. Why is firmware blank/garbled and volume "missing"? Key `0x02` is a
+   binary version, not a string; volume is only read from key `0x06`
+   and never displayed in Device info or diagnostics.
+5. Why are chip rows squeezed/off-layout? Fixed `Row`s of five quality
+   chips / three resolution chips exceed screen width; `Row` squeezes
+   rather than wraps (needs `FlowRow`).
+6. Why is there no media sync? Auto-sync, its interval setting, and
+   delete-after-download (`0xEB` `DeleteFileRequest`, filename bytes)
+   were never implemented — only manual session/download existed.
+7. Why did this take several builds to surface? The assembler was
+   unit-tested only with well-formed ABMate streams; the foreign
+   packet and debug-notify traffic only exist on hardware.
+
+Root cause (primary): `FrameAssembler` has no resynchronisation — one
+foreign/non-ABMate packet permanently misaligns all following frames
+until chance realignment. Secondary: binary firmware key parsed as
+text; chip rows use non-wrapping `Row`; media auto-sync absent.
+
+Fix: byte-wise resync in `FrameAssembler` (drop bytes until a header
+with type 1–3 and valid fragment numbering; split-frame residual
+retained for MTU < packet-size cases), binary-aware firmware
+formatting, volume read from key `0x8E` as fallback and shown in the
+UI/diagnostics, `FlowRow` chip layouts, and media auto-sync
+(interval setting + due-check on connect/screen entry, download
+missing files, optional `0xEB` delete from glasses afterwards).
+
+Prevention: assembler tests must include foreign packets interleaved
+with valid frames; any protocol stream that shares a characteristic
+with debug/vendor traffic needs a resync strategy, not offset trust.

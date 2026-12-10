@@ -89,15 +89,27 @@ class FrameAssembler {
         val messages = ArrayList<FrameMessage>()
 
         while (buffer.size - offset >= FrameCodec.HEADER_SIZE) {
+            val type = buffer[offset + 2].toInt() and 0xFF
+            val fragmentByte = buffer[offset + 3].toInt() and 0xFF
+            val total = (fragmentByte ushr 4) + 1
+            val index = fragmentByte and 0x0F
+            // Resync: the glasses multiplex foreign traffic onto ff18
+            // (hardware-confirmed: a `55 AA … A5 5A` packet and `0xFC`
+            // debug notifications). A header whose type is not 1..3 or
+            // whose fragment index is out of range cannot be a real
+            // ABMate frame — drop one byte and scan for the next header
+            // instead of trusting the offset forever. Stock discards
+            // the whole notification buffer; byte-wise resync keeps
+            // split-frame support without inheriting misalignment.
+            if (type !in 1..3 || index >= total) {
+                offset++
+                continue
+            }
             val length = buffer[offset + 4].toInt() and 0xFF
             if (buffer.size - offset < FrameCodec.HEADER_SIZE + length) break
 
             val sequence = buffer[offset].toInt() and 0x0F
             val command = buffer[offset + 1].toInt() and 0xFF
-            val type = buffer[offset + 2].toInt() and 0xFF
-            val fragmentByte = buffer[offset + 3].toInt() and 0xFF
-            val total = (fragmentByte ushr 4) + 1
-            val index = fragmentByte and 0x0F
 
             val payloadStart = offset + FrameCodec.HEADER_SIZE
             val payload = buffer.copyOfRange(payloadStart, payloadStart + length)

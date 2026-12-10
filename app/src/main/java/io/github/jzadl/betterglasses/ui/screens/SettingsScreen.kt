@@ -3,6 +3,8 @@ package io.github.jzadl.betterglasses.ui.screens
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +48,7 @@ import io.github.jzadl.betterglasses.ui.components.InfoRow
 import io.github.jzadl.betterglasses.ui.components.PermissionBanner
 import io.github.jzadl.betterglasses.ui.components.SectionTitle
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: MainUiState,
@@ -55,6 +57,9 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicColor: (Boolean) -> Unit,
     onSetQuality: (StreamQuality) -> Unit,
+    onSetSyncInterval: (Int) -> Unit,
+    onSetDeleteAfterSync: (Boolean) -> Unit,
+    onSyncNow: () -> Unit,
     onExportDiagnostics: () -> Unit,
     onResetOnboarding: () -> Unit,
     onForgetDevice: () -> Unit,
@@ -135,7 +140,10 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             StreamQuality.entries.forEach { quality ->
                                 FilterChip(
                                     selected = state.settings.quality == quality,
@@ -144,6 +152,54 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            item { SectionTitle("Media sync") }
+            item {
+                Card {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Automatic sync", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Downloads new photos and videos from the glasses over Wi-Fi Direct at this interval while connected. Off disables automatic sync; use Sync now manually.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(0 to "Off", 15 to "15 min", 60 to "1 hour", 360 to "6 hours").forEach { (minutes, label) ->
+                                FilterChip(
+                                    selected = state.settings.mediaSyncIntervalMinutes == minutes,
+                                    onClick = { onSetSyncInterval(minutes) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Delete from glasses after download", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Frees glasses storage once a file is safely on this phone.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = state.settings.deleteAfterSync,
+                                onCheckedChange = onSetDeleteAfterSync,
+                            )
+                        }
+                        InfoRow(
+                            "Last sync",
+                            if (state.settings.lastSyncAt == 0L) "Never" else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(state.settings.lastSyncAt)),
+                        )
+                        FilledTonalButton(
+                            onClick = onSyncNow,
+                            enabled = state.connection is ConnectionState.Ready && !state.media.startingSession && !state.media.transfer.running,
+                        ) { Text("Sync now") }
                     }
                 }
             }

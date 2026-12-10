@@ -2,6 +2,8 @@ package io.github.jzadl.betterglasses.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +60,7 @@ private data class PendingWrite(
     val action: () -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GlassesScreen(
     state: MainUiState,
@@ -226,6 +228,7 @@ private fun DeviceInfoCard(
             InfoRow("Model", snapshot.model ?: "Unknown")
             InfoRow("Serial", snapshot.serial ?: "Unknown")
             InfoRow("Resolution", DeviceText.resolutionLabel(snapshot.resolution))
+            InfoRow("Volume", snapshot.volume?.display ?: "Unknown")
             InfoRow("Wi-Fi support", snapshot.wifiSupported?.let { if (it) "Yes" else "No" } ?: "Unknown")
             InfoRow("Coprocessor", DeviceText.coprocessorLabel(snapshot.coprocessorType))
             snapshot.authorizationState?.let { InfoRow("Authorization", it) }
@@ -281,6 +284,7 @@ private fun VolumeControls(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordingControls(
     state: MainUiState,
@@ -326,7 +330,10 @@ private fun RecordingControls(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SectionTitle("Capture resolution")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(0, 1, 2).forEach { mode ->
                     FilterChip(
                         selected = state.snapshot.resolution == mode,
@@ -348,6 +355,7 @@ private fun RecordingControls(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LimitsControls(
     snapshot: DeviceSnapshot,
@@ -363,7 +371,10 @@ private fun LimitsControls(
                 "Video limit",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(1, 5, 10, 30, 60).forEach { minutes ->
                     FilterChip(
                         selected = snapshot.videoLimitMinutes == minutes,
@@ -382,7 +393,10 @@ private fun LimitsControls(
                 }
             }
             Text("Audio limit", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(5, 10, 30, 60, 120).forEach { minutes ->
                     FilterChip(
                         selected = snapshot.audioLimitMinutes == minutes,

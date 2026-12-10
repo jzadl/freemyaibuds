@@ -289,6 +289,23 @@ class GlassesRepository(
         successMessage = "Video recording stopped.",
     )
 
+    /**
+     * Deletes one file from the glasses storage (stock
+     * `DeleteFileRequest`, `0xEB` + bare UTF-8 file name). Used after a
+     * successful download when the delete-after-sync setting is on.
+     */
+    suspend fun deleteGlassesFile(fileName: String): AppResult<Unit> {
+        val response = transport.send(
+            CommandId.DELETE_FILE,
+            Payloads.deleteFile(fileName),
+            timeoutMs = 6_000,
+        )
+        return when (response) {
+            is AppResult.Success -> AppResult.Success(Unit)
+            is AppResult.Failure -> response
+        }
+    }
+
     suspend fun setWifiP2p(ssid: String): AppResult<Unit> {
         val response = transport.send(
             CommandId.SET_WIFI_CONFIG,
