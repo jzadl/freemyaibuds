@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Better Glasses</string>
+    <string name="notification_channel_connection">Glasses connection</string>
+    <string name="notification_channel_media">Media transfers</string>
+</resources>

@@ -23,7 +23,9 @@ Before any Wi-Fi transfer the stock app sends command `0xE6` with a TLV payload:
 04 01 <channel>
 ```
 
-- `mode`: `0` station, `1` soft AP, `2` P2P.
+- `mode`: `2` selects P2P. `ABMateManager.WifiMode` lists `LOCAL_HOTSPOT = 0`,
+  `STATION = 1`, `P2P = 2`; the older `GlassWifiConfigRequest` names the first
+  two values differently, so Better Glasses only relies on `2`.
 - For P2P the SSID is `AiGlassDb_<0000..9999>`, the password is empty, the
   channel is `0` (auto), and the device is told to start P2P.
 - The command is fire-and-forget from the app's perspective. Success is
@@ -185,17 +187,19 @@ loses packets on congested 2.4 GHz links.
 
 ### Quality tiers (`0xE8` request payload)
 
+Payload layout is `[bitrateMbps, qualityFactor, iFrameInterval]`.
+
 | Tier | Payload bytes | Bitrate (Mbps) | Quality factor | I-frame interval |
 | --- | --- | --- | --- | --- |
-| 0 (lowest) | `3C 01 1E` | 60 | 1 | 30 |
-| 25 | `14 02 1E` | 20 | 2 | 30 |
-| 50 | `0F 04 0A` | 15 | 4 | 10 |
+| 0 (lowest) | `01 1E 3C` | 1 | 30 | 60 |
+| 25 | `02 14 1E` | 2 | 20 | 30 |
+| 50 | `04 0A 0F` | 4 | 10 | 15 |
 | 75 | `06 05 0A` | 6 | 5 | 10 |
 | 100 (highest) | `08 00 05` | 8 | 0 | 5 |
 
-The naming is counter-intuitive: tier 0 sends the largest bitrate value. The
-stock UI labels are the source of truth for ordering; the numeric payload is
-replayed exactly. Better Glasses maps its five quality labels to these bytes and
+The stock `DeviceStartStreamingRequest.Tier` constructor stores these in the
+order `(bitrate, qualityFactor, iFrameInterval)`, and `getPayload()` writes them
+in that order. Better Glasses maps its five quality labels to these bytes and
 logs the raw payload.
 
 ### Player behaviour

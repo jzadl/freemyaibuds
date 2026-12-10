@@ -287,15 +287,19 @@ confirm. `0x8B` is never written: it is the vendor authorization state.
 ## Wi-Fi config TLV (`0xE6`)
 
 ```
-01 01 <mode>                       mode: 0 station, 1 AP, 2 P2P
+01 01 <mode>                       mode: 2 = P2P (see note)
 02 <len> <ssid UTF-8>
 03 <len> <password UTF-8>
 04 01 <channel>                    channel, 0 = auto
 ```
 
-P2P mode uses `mode = 2`, SSID `AiGlassDb_<0..9999>`, empty password, channel 0.
-The stock code sends this immediately before starting live streaming or file
-transfer.
+`ABMateManager.WifiMode` defines `LOCAL_HOTSPOT = 0`, `STATION = 1`, `P2P = 2`.
+The older `GlassWifiConfigRequest` class names `0` as station and `1` as AP,
+so those two legacy values disagree across layers; only **P2P = 2** is used by
+Better Glasses and is the only value verified by both code paths.
+
+P2P mode uses SSID `AiGlassDb_<0..9999>`, empty password, channel 0. The stock
+code sends this immediately before starting live streaming or file transfer.
 
 ## Live stream request (`0xE8`)
 
@@ -307,13 +311,15 @@ transfer.
 [bitrateMbps, qualityFactor, iFrameInterval]
 ```
 
-| UI quality | Payload |
-| --- | --- |
-| 0 | `3C 01 1E` (60, 1, 30) |
-| 25 | `14 02 1E` (20, 2, 30) |
-| 50 | `0F 04 0A` (15, 4, 10) |
-| 75 | `06 05 0A` (6, 5, 10) |
-| 100 | `08 00 05` (8, 0, 5) |
+Payload layout is `[bitrateMbps, qualityFactor, iFrameInterval]`.
+
+| UI quality | Payload | Bitrate | Quality factor | I-frame interval |
+| --- | --- | --- | --- | --- |
+| 0 | `01 1E 3C` | 1 | 30 | 60 |
+| 25 | `02 14 1E` | 2 | 20 | 30 |
+| 50 | `04 0A 0F` | 4 | 10 | 15 |
+| 75 | `06 05 0A` | 6 | 5 | 10 |
+| 100 | `08 00 05` | 8 | 0 | 5 |
 
 The glasses answer with an `0xE8` notification whose payload is the complete
 RTSP URL. Treat the payload as UTF-8 and trim at the first NUL.

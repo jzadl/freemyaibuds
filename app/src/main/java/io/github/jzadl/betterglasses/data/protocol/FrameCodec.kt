@@ -1,0 +1,142 @@
+package io.github.jzadl.betterglasses.data.protocol
+
+/**
+ * Pure frame codec for the Bluetrum/ABMate transport.
+ *
+ * Header: `[sequence, command, type, fragment, length]`.
+ * - `sequence` uses the low nibble and increments for every frame.
+ * - `fragment` = `(totalFrames - 1) << 4 | fragmentIndex`.
+ * - there is no checksum and no application-layer encryption.
+ */
+object FrameCodec {
+    const val HEADER_SIZE = 5
+    const val DEFAULT_FRAGMENT_SIZE = 20
+
+    data class Encoded(
+        val frames: List<ByteArray>,
+        val nextSequence: Int,
+    )
+
+    fun encode(
+        command: Int,
+        payload: ByteArray,
+        startSequence: Int,
+        type: Int = CommandId.TYPE_REQUEST,
+        fragmentSize: Int = DEFAULT_FRAGMENT_SIZE,
+    ): Encoded {
+        require(command in 0..0xFF) { "command out of range: $command" }
+        require(type in 1..3) { "type out of range: $type" }
+        require(fragmentSize in 1..0xFF) { "fragment size out of range: $fragmentSize" }
+
+        val total = if (payload.isEmpty()) 1 else (payload.size + fragmentSize - 1) / fragmentSize
+        require(total <= 16) { "payload needs $total frames, maximum is 16" }
+
+        var sequence = startSequence and 0x0F
+        val frames = ArrayList<ByteArray>(total)
+        for (index in 0 until total) {
+            val from = index * fragmentSize
+            val to = minOf(payload.size, from + fragmentSize)
+            val length = (to - from).coerceAtLeast(0)
+            val frame = ByteArray(HEADER_SIZE + length)
+            frame[0] = sequence.toByte()
+            frame[1] = command.toByte()
+            frame[2] = type.toByte()
+            frame[3] = (((total - 1) shl 4) or index).toByte()
+            frame[4] = length.toByte()
+            if (length > 0) {
+                payload.copyInto(frame, HEADER_SIZE, from, to)
+            }
+            frames += frame
+            sequence = (sequence + 1) and 0x0F
+        }
+        return Encoded(frames, sequence)
+    }
+}
+
+data class FrameMessage(
+    val sequence: Int,
+    val command: Int,
+    val type: Int,
+    val payload: ByteArray,
+)
+
+/**
+ * Streaming parser: accepts arbitrary notification chunks, handles several
+ * frames per chunk, partial frames across chunks, and multi-fragment payloads.
+ *
+ * Reassembly is keyed by `(command, type, totalFrames)` so a notification for
+ * an opcode cannot be merged into the response for that opcode.
+ */
+class FrameAssembler {
+    private data class Key(val command: Int, val type: Int, val total: Int)
+
+    private var residual = ByteArray(0)
+    private val pending = LinkedHashMap<Key, Array<ByteArray?>>()
+
+    fun offer(chunk: ByteArray): List<FrameMessage> {
+        if (chunk.isEmpty()) return emptyList()
+        val buffer = if (residual.isEmpty()) chunk else residual + chunk
+        var offset = 0
+        val messages = ArrayList<FrameMessage>()
+
+        while (buffer.size - offset >= FrameCodec.HEADER_SIZE) {
+            val length = buffer[offset + 4].toInt() and 0xFF
+            if (buffer.size - offset < FrameCodec.HEADER_SIZE + length) break
+
+            val sequence = buffer[offset].toInt() and 0x0F
+            val command = buffer[offset + 1].toInt() and 0xFF
+            val type = buffer[offset + 2].toInt() and 0xFF
+            val fragmentByte = buffer[offset + 3].toInt() and 0xFF
+            val total = (fragmentByte ushr 4) + 1
+            val index = fragmentByte and 0x0F
+
+            val payloadStart = offset + FrameCodec.HEADER_SIZE
+            val payload = buffer.copyOfRange(payloadStart, payloadStart + length)
+            offset += FrameCodec.HEADER_SIZE + length
+
+            if (index >= total) continue
+
+            if (total == 1) {
+                messages += FrameMessage(sequence, command, type, payload)
+                continue
+            }
+
+            val key = Key(command, type, total)
+            val slots = pending.getOrPut(key) {
+                if (pending.size >= MAX_PENDING) pending.remove(pending.keys.first())
+                arrayOfNulls(total)
+            }
+            slots[index] = payload
+            if (slots.all { it != null }) {
+                pending.remove(key)
+                messages += FrameMessage(sequence, command, type, slots.merge())
+            }
+        }
+
+        residual = if (offset >= buffer.size) ByteArray(0) else buffer.copyOfRange(offset, buffer.size)
+        if (residual.size > MAX_RESIDUAL) residual = ByteArray(0)
+        return messages
+    }
+
+    fun reset() {
+        residual = ByteArray(0)
+        pending.clear()
+    }
+
+    private fun Array<ByteArray?>.merge(): ByteArray {
+        val size = fold(0) { acc, part -> acc + (part?.size ?: 0) }
+        val out = ByteArray(size)
+        var position = 0
+        for (part in this) {
+            if (part == null) continue
+            part.copyInto(out, position)
+            position += part.size
+        }
+        return out
+    }
+
+    private companion object {
+        const val MAX_PENDING = 16
+        const val MAX_RESIDUAL = 4096
+    }
+}

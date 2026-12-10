@@ -1,0 +1,378 @@
+package io.github.jzadl.betterglasses.data.device
+
+import android.content.Context
+import io.github.jzadl.betterglasses.core.AppError
+import io.github.jzadl.betterglasses.core.AppResult
+import io.github.jzadl.betterglasses.core.uint8At
+import io.github.jzadl.betterglasses.core.utf8Trimmed
+import io.github.jzadl.betterglasses.data.ble.AbMateTransport
+import io.github.jzadl.betterglasses.data.media.EndpointNormalizer
+import io.github.jzadl.betterglasses.data.protocol.CommandId
+import io.github.jzadl.betterglasses.data.protocol.ConfigKey
+import io.github.jzadl.betterglasses.data.protocol.Payloads
+import io.github.jzadl.betterglasses.data.protocol.Tlv
+import io.github.jzadl.betterglasses.data.settings.SettingsStore
+import io.github.jzadl.betterglasses.domain.ConnectionState
+import io.github.jzadl.betterglasses.domain.DeviceSnapshot
+import io.github.jzadl.betterglasses.domain.StreamQuality
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+class GlassesRepository(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val settings: SettingsStore,
+) {
+    private val transport = AbMateTransport(context, scope)
+
+    private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
+    val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
+
+    private val _snapshot = MutableStateFlow(DeviceSnapshot())
+    val snapshot: StateFlow<DeviceSnapshot> = _snapshot.asStateFlow()
+
+    private val _rtspUrl = MutableStateFlow<String?>(null)
+    val rtspUrl: StateFlow<String?> = _rtspUrl.asStateFlow()
+
+    private val _wifiBaseUrl = MutableStateFlow<String?>(null)
+    val wifiBaseUrl: StateFlow<String?> = _wifiBaseUrl.asStateFlow()
+
+    private val _wifiDirectMac = MutableStateFlow<String?>(null)
+    val wifiDirectMac: StateFlow<String?> = _wifiDirectMac.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private var currentAddress: String? = null
+    private var currentName: String? = null
+
+    init {
+        scope.launch {
+            transport.notifications.collect { message ->
+                when (message.command) {
+                    CommandId.VOLUME -> {
+                        Payloads.parseVolume(message.payload)?.let { volume ->
+                            _snapshot.update { it.copy(volume = volume, lastUpdated = System.currentTimeMillis()) }
+                        }
+                    }
+
+                    CommandId.WIFI_FILE_ADDRESS -> {
+                        val raw = message.payload.utf8Trimmed()
+                        val normalised = EndpointNormalizer.httpBase(raw)
+                        if (normalised != null) _wifiBaseUrl.value = normalised
+                    }
+
+                    CommandId.STREAM -> {
+                        val raw = message.payload.utf8Trimmed()
+                        if (raw.isNotBlank()) {
+                            val url = EndpointNormalizer.rtspUrl(raw)
+                            if (url != null) _rtspUrl.value = url
+                        }
+                    }
+
+                    CommandId.WIFI_DIRECT_ADDRESS -> {
+                        parseWifiDirectMac(message.payload)?.let { _wifiDirectMac.value = it }
+                    }
+
+                    CommandId.BIND_SK_NOTIFY -> {
+                        val status = message.payload.firstOrNull()?.toInt()?.and(0xFF)
+                        _events.tryEmit("Glasses service authorization status: ${status ?: 0}")
+                    }
+                }
+            }
+        }
+
+        scope.launch {
+            transport.connected.collect { connected ->
+                if (!connected && _connection.value is ConnectionState.Ready) {
+                    _connection.value = ConnectionState.Disconnected
+                }
+            }
+        }
+    }
+
+    suspend fun connect(address: String, name: String?): AppResult<Unit> {
+        val ready = _connection.value as? ConnectionState.Ready
+        if (ready != null && currentAddress == address) return AppResult.Success(Unit)
+
+        _connection.value = ConnectionState.Connecting
+        _snapshot.value = DeviceSnapshot()
+        clearWifiSessionState()
+
+        val result = transport.connect(address)
+        if (result is AppResult.Failure) {
+            _connection.value = ConnectionState.Failed(result.error)
+            return result
+        }
+
+        currentAddress = address
+        currentName = name
+        _connection.value = ConnectionState.Discovering
+        settings.rememberDevice(address, name)
+
+        val info = requestInfo()
+        _connection.value = ConnectionState.Ready(name, address)
+        if (info is AppResult.Failure) {
+            val message = "Connected, but device details did not arrive: ${info.error.userMessage}"
+            _events.tryEmit(message)
+        }
+        return AppResult.Success(Unit)
+    }
+
+    suspend fun requestInfo(): AppResult<Unit> {
+        if (_connection.value !is ConnectionState.Ready &&
+            _connection.value !is ConnectionState.Discovering
+        ) {
+            return AppResult.Failure(AppError.Protocol("Connect to the glasses first."))
+        }
+        val response = transport.send(
+            CommandId.DEVICE_INFO,
+            Payloads.GLASS_INFO_KEYS,
+            timeoutMs = 10_000,
+        )
+        return when (response) {
+            is AppResult.Success -> {
+                _snapshot.value = Payloads.parseDeviceInfo(response.value.payload, _snapshot.value)
+                AppResult.Success(Unit)
+            }
+
+            is AppResult.Failure -> response
+        }
+    }
+
+    suspend fun refresh() {
+        if (_connection.value is ConnectionState.Ready) requestInfo()
+    }
+
+    suspend fun setBrightness(value: Int): AppResult<Unit> =
+        writeConfig(ConfigKey.BRIGHTNESS, Payloads.byte(value)) {
+            it.copy(brightness = value.coerceIn(0, 100))
+        }
+
+    suspend fun setVolume(value: Int): AppResult<Unit> =
+        writeConfig(ConfigKey.VOLUME_LEVEL, Payloads.volume(value)) {
+            val volume = it.volume ?: io.github.jzadl.betterglasses.domain.VolumeState(value, value, value)
+            it.copy(volume = volume.copy(media = value.coerceIn(0, 100)))
+        }
+
+    suspend fun setScreenOn(on: Boolean): AppResult<Unit> =
+        writeConfig(ConfigKey.SCREEN_SWITCH, Payloads.byte(if (on) 1 else 0)) {
+            it.copy(screenOn = on)
+        }
+
+    suspend fun setResolution(value: Int): AppResult<Unit> =
+        writeConfig(ConfigKey.RESOLUTION, Payloads.byte(value)) {
+            it.copy(resolution = value)
+        }
+
+    suspend fun setVideoLimit(minutes: Int): AppResult<Unit> =
+        writeConfig(ConfigKey.VIDEO_LIMIT, Payloads.byte(minutes)) {
+            it.copy(videoLimitMinutes = minutes)
+        }
+
+    suspend fun setAudioLimit(minutes: Int): AppResult<Unit> =
+        writeConfig(ConfigKey.AUDIO_LIMIT, Payloads.byte(minutes)) {
+            it.copy(audioLimitMinutes = minutes)
+        }
+
+    suspend fun takePhoto(): AppResult<Unit> = simpleCommand(
+        CommandId.TAKE_PHOTO,
+        byteArrayOf(0),
+        timeoutMs = 10_000,
+        successMessage = "Photo captured.",
+    )
+
+    suspend fun startVideoRecording(): AppResult<Unit> = simpleCommand(
+        CommandId.START_VIDEO,
+        Payloads.empty(),
+        timeoutMs = 8_000,
+        successMessage = "Video recording started.",
+    )
+
+    suspend fun stopVideoRecording(): AppResult<Unit> = simpleCommand(
+        CommandId.GLASS_CONTROL,
+        Tlv.encode(listOf(0x03 to ByteArray(0))),
+        timeoutMs = 8_000,
+        successMessage = "Video recording stopped.",
+    )
+
+    suspend fun setWifiP2p(ssid: String): AppResult<Unit> {
+        val response = transport.send(
+            CommandId.SET_WIFI_CONFIG,
+            Payloads.p2pWifiConfig(ssid),
+            timeoutMs = 6_000,
+        )
+        return when (response) {
+            is AppResult.Success -> AppResult.Success(Unit)
+            is AppResult.Failure -> response
+        }
+    }
+
+    suspend fun requestLiveStream(quality: StreamQuality): AppResult<String> {
+        _rtspUrl.value = null
+        val sent = transport.send(
+            CommandId.STREAM,
+            Payloads.stream(quality.wire),
+            timeoutMs = 6_000,
+        )
+        if (sent is AppResult.Failure && sent.error != AppError.Timeout) return sent
+
+        val payload = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
+        val text = payload.utf8Trimmed()
+        val inline = text
+            .takeIf { it.contains('.') || it.contains(':') }
+            ?.let { EndpointNormalizer.rtspUrl(it) }
+        if (inline != null) {
+            _rtspUrl.value = inline
+            return AppResult.Success(inline)
+        }
+
+        val status = statusCode(payload)
+        if (status != null && status != 0) {
+            return AppResult.Failure(
+                AppError.Protocol("The glasses could not start the live stream (code ${status and 0xFF})."),
+            )
+        }
+
+        val awaited = withTimeoutOrNull(LIVE_URL_TIMEOUT_MS) {
+            _rtspUrl.filterNotNull().first()
+        }
+        return if (awaited != null) AppResult.Success(awaited)
+        else AppResult.Failure(AppError.Timeout)
+    }
+
+    /**
+     * `0xE7` is the stock `GlassFileManageRequest`: an empty request that starts
+     * the HTTP file server. Its response is a status integer; the matching
+     * notification carries the base URL.
+     */
+    suspend fun requestMediaBase(): AppResult<String> {
+        _wifiBaseUrl.value = null
+        val sent = transport.send(
+            CommandId.WIFI_FILE_ADDRESS,
+            Payloads.empty(),
+            timeoutMs = 8_000,
+        )
+        if (sent is AppResult.Failure && sent.error != AppError.Timeout) return sent
+
+        val payload = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
+        val text = payload.utf8Trimmed()
+        val inline = text
+            .takeIf { it.contains('.') || it.contains(':') }
+            ?.let { EndpointNormalizer.httpBase(it) }
+        if (inline != null) {
+            _wifiBaseUrl.value = inline
+            return AppResult.Success(inline)
+        }
+
+        val status = statusCode(payload)
+        if (status != null && status != 0) {
+            return AppResult.Failure(
+                AppError.Protocol("The glasses rejected the file server request (code ${status and 0xFF})."),
+            )
+        }
+        return awaitWifiBaseUrl(MEDIA_BASE_TIMEOUT_MS)
+    }
+
+    suspend fun awaitWifiBaseUrl(timeoutMs: Long = 20_000): AppResult<String> {
+        _wifiBaseUrl.value?.let { return AppResult.Success(it) }
+        val url = withTimeoutOrNull(timeoutMs) { _wifiBaseUrl.filterNotNull().first() }
+        return if (url != null) AppResult.Success(url) else AppResult.Failure(AppError.Timeout)
+    }
+
+    suspend fun awaitWifiDirectMac(timeoutMs: Long = 30_000): AppResult<String> {
+        _wifiDirectMac.value?.let { return AppResult.Success(it) }
+        val mac = withTimeoutOrNull(timeoutMs) { _wifiDirectMac.filterNotNull().first() }
+        return if (mac != null) AppResult.Success(mac) else AppResult.Failure(AppError.DeviceNotFound)
+    }
+
+    fun clearLiveEndpoint() {
+        _rtspUrl.value = null
+    }
+
+    fun clearMediaEndpoint() {
+        _wifiBaseUrl.value = null
+    }
+
+    /** Forget endpoints that belong to a finished Wi-Fi session. */
+    fun clearWifiSessionState() {
+        _rtspUrl.value = null
+        _wifiBaseUrl.value = null
+        _wifiDirectMac.value = null
+    }
+
+    fun currentDeviceAddress(): String? = currentAddress
+
+    fun currentDeviceName(): String? = currentName
+
+    fun disconnect() {
+        transport.close()
+        currentAddress = null
+        currentName = null
+        _connection.value = ConnectionState.Disconnected
+        _rtspUrl.value = null
+        _wifiBaseUrl.value = null
+        _wifiDirectMac.value = null
+    }
+
+    fun report(message: String) {
+        _events.tryEmit(message)
+    }
+
+    private suspend fun writeConfig(
+        key: Int,
+        value: ByteArray,
+        update: (DeviceSnapshot) -> DeviceSnapshot,
+    ): AppResult<Unit> {
+        val response = transport.send(
+            CommandId.SET_CONFIG,
+            Payloads.config(key, value),
+            timeoutMs = 6_000,
+        )
+        return when (response) {
+            is AppResult.Success -> {
+                _snapshot.update(update)
+                AppResult.Success(Unit)
+            }
+
+            is AppResult.Failure -> response
+        }
+    }
+
+    private suspend fun simpleCommand(
+        command: Int,
+        payload: ByteArray,
+        timeoutMs: Long,
+        successMessage: String,
+    ): AppResult<Unit> {
+        val response = transport.send(command, payload, timeoutMs = timeoutMs)
+        return when (response) {
+            is AppResult.Success -> {
+                val code = response.value.payload.firstOrNull()?.toInt()?.and(0xFF)
+                if (code != null && code != 0) {
+                    AppResult.Failure(AppError.Protocol("The glasses rejected the command (code $code)."))
+                } else {
+                    _events.tryEmit(successMessage)
+                    AppResult.Success(Unit)
+                }
+            }
+
+            is AppResult.Failure -> response
+        }
+    }
+
+    private companion object {
+        const val LIVE_URL_TIMEOUT_MS = 15_000L
+        val MAC_PATTERN = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+    }
+}

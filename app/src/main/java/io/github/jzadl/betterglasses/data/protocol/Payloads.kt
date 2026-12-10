@@ -1,0 +1,100 @@
+package io.github.jzadl.betterglasses.data.protocol
+
+import io.github.jzadl.betterglasses.core.asAscii
+import io.github.jzadl.betterglasses.core.uint8At
+import io.github.jzadl.betterglasses.domain.DeviceSnapshot
+import io.github.jzadl.betterglasses.domain.VolumeState
+
+object Payloads {
+    /**
+     * "Glass info" key set from `DeviceInfoRequest(1)`. Kept as a raw byte
+     * payload because the request is not a TLV: the keys are concatenated.
+     */
+    val GLASS_INFO_KEYS: ByteArray = intArrayOf(
+        0x01, 0x02, 0x05, 0x06, 0x09, 0x0A, 0x0D, 0x0E, 0x16, 0x1C, 0xFE,
+        0x26, 0x80, 0x81, 0x84, 0x85, 0x86, 0x8B, 0x8D, 0x8E, 0x89, 0x8F,
+        0x82, 0x83, 0x96, 0x98, 0x9B, 0x9A, 0x93, 0x9F, 0x9C, 0x8A, 0xA3,
+        0xA5, 0xFE,
+    ).map { it.toByte() }.toByteArray()
+
+    fun empty(): ByteArray = ByteArray(0)
+
+    fun byte(value: Int): ByteArray = byteArrayOf(value.coerceIn(0, 255).toByte())
+
+    fun ascii(value: String): ByteArray = value.toByteArray(Charsets.UTF_8)
+
+    fun config(key: Int, value: ByteArray): ByteArray =
+        Tlv.encode(listOf(key to value))
+
+    fun config(entries: List<Pair<Int, ByteArray>>): ByteArray = Tlv.encode(entries)
+
+    fun volume(value: Int, volumeType: Int = 0): ByteArray {
+        // Stock setGlassVolume(int type, int volume) writes [type, volume].
+        return byteArrayOf(volumeType.coerceIn(0, 255).toByte(), value.coerceIn(0, 255).toByte())
+    }
+
+    fun p2pWifiConfig(ssid: String, channel: Int = 0): ByteArray {
+        val ssidBytes = ssid.toByteArray(Charsets.UTF_8)
+        require(ssidBytes.size <= 32) { "SSID must be 32 bytes or less" }
+        return Tlv.encode(
+            listOf(
+                0x01 to byteArrayOf(0x02), // P2P
+                0x02 to ssidBytes,
+                0x03 to ByteArray(0),
+                0x04 to byteArrayOf(channel.coerceIn(0, 255).toByte()),
+            ),
+        )
+    }
+
+    fun stream(quality: ByteArray): ByteArray = quality.copyOf()
+
+    fun parseVolume(payload: ByteArray): VolumeState? {
+        if (payload.isEmpty()) return null
+        if (payload.size >= 3) {
+            return VolumeState(
+                media = payload.uint8At(0),
+                call = payload.uint8At(1),
+                system = payload.uint8At(2),
+            )
+        }
+        val value = payload.uint8At(0)
+        return VolumeState(value, value, value)
+    }
+
+    fun parseDeviceInfo(payload: ByteArray, previous: DeviceSnapshot): DeviceSnapshot {
+        val tlv = Tlv.decode(payload)
+        if (tlv.isEmpty()) return previous
+
+        fun int(key: Int): Int? = tlv[key]?.takeIf { it.isNotEmpty() }?.let { it.uint8At(0) }
+        fun bool(key: Int): Boolean? = tlv[key]?.takeIf { it.isNotEmpty() }?.let { it.uint8At(0) != 0 }
+        fun text(key: Int): String? = tlv[key]?.takeIf { it.isNotEmpty() }?.asAscii()?.takeIf { it.isNotBlank() }
+
+        return previous.copy(
+            batteryPercent = int(ConfigKey.BATTERY)?.coerceIn(0, 100) ?: previous.batteryPercent,
+            firmware = text(ConfigKey.FIRMWARE) ?: previous.firmware,
+            model = text(ConfigKey.MODEL) ?: previous.model,
+            serial = text(ConfigKey.SERIAL) ?: previous.serial,
+            volume = tlv[ConfigKey.VOLUME]?.let { parseVolume(it) } ?: previous.volume,
+            brightness = int(ConfigKey.BRIGHTNESS) ?: previous.brightness,
+            screenOn = bool(ConfigKey.SCREEN_SWITCH) ?: previous.screenOn,
+            resolution = int(ConfigKey.RESOLUTION) ?: previous.resolution,
+            videoLimitMinutes = int(ConfigKey.VIDEO_LIMIT) ?: previous.videoLimitMinutes,
+            audioLimitMinutes = int(ConfigKey.AUDIO_LIMIT) ?: previous.audioLimitMinutes,
+            wifiSupported = bool(ConfigKey.WIFI_SUPPORTED) ?: previous.wifiSupported,
+            authorizationState = tlv[ConfigKey.AUTHORIZATION]?.takeIf { it.isNotEmpty() }
+                ?.joinToString(" ") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+                ?: previous.authorizationState,
+            lastUpdated = System.currentTimeMillis(),
+        )
+    }
+}
+
+object DeviceText {
+    fun resolutionLabel(value: Int?): String = when (value) {
+        null -> "Unknown"
+        0 -> "640 x 480"
+        1 -> "1280 x 720"
+        2 -> "1920 x 1080"
+        else -> "Mode $value"
+    }
+}
