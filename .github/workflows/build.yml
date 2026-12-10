@@ -20,6 +20,12 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      # This repository uses the SHA-256 object format. actions/checkout runs
+      # `git init` internally, so the runner must be told the matching format
+      # before checkout creates the workspace repository.
+      - name: Configure Git hash algorithm
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout
         uses: actions/checkout@v4
 

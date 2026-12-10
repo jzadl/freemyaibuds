@@ -71,3 +71,36 @@ Root cause: The RTSP URL is device-provided runtime data.
 Fix: `WifiP2pController` exposes the `0xE8` notification as the endpoint. The
 live screen normalises a missing scheme by prepending `rtsp://` and logs the raw
 value.
+
+### 2026-12-09 – CI checkout cannot fetch a SHA-256 commit
+
+Symptom: Run `48447658663` failed during **Checkout** before any Gradle task
+started. The annotation read `couldn't find remote ref
+15b6241dac15d40bebcf7a54165ca63f279a4593f22060175bda2b6e15ff5867`, and `git`
+exited with code `128`.
+
+Evidence: The failing SHA is the full 64-character commit id from `git rev-parse
+HEAD`. Locally, `git rev-parse --show-object-format` returns `sha256`. A manual
+`git clone` of the same remote also produced a SHA-256 repository, so the remote
+accepts and serves this format.
+
+1. Why could checkout not find the ref? Its workspace repository was created
+   with SHA-1 object ids, so the SHA-256 ref advertisement did not resolve.
+2. Why was the workspace SHA-1? `actions/checkout` runs `git init`, which uses
+   Git's default object format.
+3. Why was the default SHA-1? The runner has no `init.defaultObjectFormat`
+   setting; Git only selects SHA-256 when explicitly configured.
+4. Why is the repository SHA-256? The local repository was initialised with
+   `extensions.objectformat=sha256`, and GitHub accepted the push.
+5. Why was the mismatch not caught earlier? The first CI run after the initial
+   push failed at the same step, but no build log existed yet to compare formats.
+
+Root cause: repository object format (SHA-256) did not match the format that
+`actions/checkout` creates on the runner (SHA-1).
+
+Fix: Added a workflow step before checkout:
+`git config --global init.defaultObjectFormat sha256`.
+
+Prevention: Treat the object format as part of the CI contract. If the
+repository is ever recreated as SHA-1, remove that step; if checkout is replaced
+by a manual clone, verify `git rev-parse --show-object-format` in the log.
