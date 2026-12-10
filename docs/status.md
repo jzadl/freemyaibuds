@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (text push implemented; still untested on hardware, CI pending)
+Last updated: 2026-12-09 (text push implemented; media catalogue parser fixed after CI failures 48450424178/48452233702; hardware bring-up pending — see `docs/hardware-test.md`)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is

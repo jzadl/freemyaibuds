@@ -66,6 +66,7 @@ default or gated behind an explicit user action.
 | [`docs/status.md`](docs/status.md) | Implemented / untested / planned features |
 | [`docs/decisions.md`](docs/decisions.md) | Engineering decisions and trade-offs |
 | [`docs/debug-log.md`](docs/debug-log.md) | Root-cause analyses of every build or runtime failure |
+| [`docs/hardware-test.md`](docs/hardware-test.md) | Step-by-step bring-up script for first testing on physical glasses |
 
 ## License
 
