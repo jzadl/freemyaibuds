@@ -20,9 +20,12 @@ object Payloads {
      * the bare list was confirmed on hardware to draw no response at all
      * (2026-12-09).
      */
-    val GLASS_INFO_KEYS: ByteArray = GLASS_INFO_KEY_LIST
-        .flatMap { key -> byteArrayOf(key.toByte(), 0) }
-        .toByteArray()
+    val GLASS_INFO_KEYS: ByteArray = ByteArray(GLASS_INFO_KEY_LIST.size * 2).also { out ->
+        GLASS_INFO_KEY_LIST.forEachIndexed { index, key ->
+            out[index * 2] = key.toByte()
+            out[index * 2 + 1] = 0
+        }
+    }
 
 
     fun empty(): ByteArray = ByteArray(0)
