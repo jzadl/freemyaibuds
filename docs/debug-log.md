@@ -217,3 +217,44 @@ start the shared 255-char name limit (`MAX_NAME_LENGTH`) in both paths.
 
 Prevention: Dispatch on the first significant character for multi-shape
 parsers, and keep shared filters in one place so both paths enforce them.
+
+### 2026-12-09 – First hardware session: GATT connects, no BLE command answers
+
+Symptom: On physical AiBuds glasses (advertising as "Ray-Ban Meta"), the
+first connect attempt failed with "The glasses did not expose the fdb3
+control service." Later attempts connected ("Connected to AI Glasses")
+but device details never arrived ("Connected, but device details did not
+arrive in time"), and no Wi-Fi Direct feature worked either.
+
+Evidence: The `fdb3` error only occurs after a successful GATT connection
+with failed/short service discovery, so later attempts prove the service,
+characteristics, and CCCD subscription all work. Every failure after that
+is a request/response timeout — and every Wi-Fi flow begins with a BLE
+command (`0xE6`, then `0xF2`/`0xE7`/`0xE8` notifications), so Wi-Fi
+failure is downstream of the same missing BLE round-trip.
+
+1. Why did device info (`0x27`) time out? No response frame from cmd `0x27`
+   completed the pending waiter within 10 s.
+2. Why would the glasses not respond? Either they never received a valid
+   request, or they responded and the app never matched the frames.
+3. Why might the first post-connect write not reach them? The transport
+   requested MTU 247 but did not await negotiation; frames are 25 bytes,
+   larger than the default-MTU payload (20), so first writes could race
+   the negotiation.
+4. Why did the first connect miss `fdb3` entirely? Discovery ran once,
+   with no retry, so one transient empty discovery failed the attempt.
+5. Why could none of this be seen? There was no transport logging at all:
+   writes, callbacks, and raw notifications were invisible in diagnostics.
+
+Root cause: not yet isolated — the round-trip failure is confirmed, but
+distinguishing "request not delivered" (write type / MTU / framing)
+from "response not matched" needs wire-level evidence from the glasses.
+
+Fix (this commit): await MTU negotiation before marking connected;
+retry service discovery once; pick the GATT write type from the ff17
+characteristic properties; retry the read-only device-info request once;
+record a 300-line transport log (stages, write statuses, raw-notification
+hex, assembled frames) into the diagnostics export for the next session.
+
+Prevention: Hardware bring-up builds must ship transport-level logging
+from the start; do not debug a silent radio link from UI messages alone.

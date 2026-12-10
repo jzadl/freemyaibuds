@@ -782,6 +782,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             appendLine("Library size: ${current.media.library.size}")
             appendLine("Recording: ${current.capture.recording}")
             appendLine()
+            appendLine("Transport log (latest last; raw frame hex truncated):")
+            container.glasses.diagnostics().takeLast(200).forEach { appendLine(it) }
+            appendLine()
             appendLine("This file contains no vendor account, cloud token, or media content.")
         }
         val directory = File(container.appContext.cacheDir, "diagnostics").apply { mkdirs() }

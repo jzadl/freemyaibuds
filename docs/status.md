@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (CI green — run 48454350441 produced `better-glasses-debug.apk`; physical AiBuds hardware confirmed advertising as "Ray-Ban Meta"; hardware bring-up in progress — see `docs/hardware-test.md`)
+Last updated: 2026-12-09 (first hardware session: GATT + fdb3 discovery + notifications confirmed working on the physical glasses; BLE request/response round-trip (`0x27`) times out and Wi-Fi flows are blocked downstream of it — transport logging added, root cause pending wire evidence; see `docs/debug-log.md`)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is

@@ -30,7 +30,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import io.github.jzadl.betterglasses.core.toHex
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -66,6 +70,26 @@ class AbMateTransport(
     @Volatile private var discoveryWaiter: CompletableDeferred<Boolean>? = null
     @Volatile private var notifyWaiter: CompletableDeferred<Boolean>? = null
     @Volatile private var writeWaiter: CompletableDeferred<Int>? = null
+    @Volatile private var mtuWaiter: CompletableDeferred<Int>? = null
+
+    /**
+     * Write type chosen from the ff17 characteristic's properties at
+     * discovery time (DEFAULT when WRITE is offered, else NO_RESPONSE).
+     */
+    @Volatile private var writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+
+    private val logLines = ArrayDeque<String>()
+
+    /** Recent transport events (stages, writes, notifications) for diagnostics export. */
+    fun diagnostics(): List<String> = synchronized(logLines) { logLines.toList() }
+
+    private fun log(message: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        synchronized(logLines) {
+            logLines.addLast("[$time] $message")
+            while (logLines.size > MAX_LOG_LINES) logLines.removeFirst()
+        }
+    }
 
     suspend fun connect(address: String): AppResult<Unit> = withContext(Dispatchers.IO) {
         val manager = adapter
@@ -91,8 +115,10 @@ class AbMateTransport(
         }
         gatt = newGatt
 
+        log("connectGatt $address")
         val connectStatus = withTimeoutOrNull(15_000) { connection.await() }
         connectionWaiter = null
+        log("connection status=${connectStatus}")
         if (connectStatus == null) {
             close()
             return@withContext AppResult.Failure(AppError.Timeout)
@@ -102,16 +128,24 @@ class AbMateTransport(
             return@withContext AppResult.Failure(AppError.Gatt(connectStatus))
         }
 
-        val discovery = CompletableDeferred<Boolean>()
-        discoveryWaiter = discovery
-        val discoveryStarted = runCatching { newGatt.discoverServices() }.getOrDefault(false)
-        if (!discoveryStarted) {
+        // One discovery retry: a first-attempt failure to expose fdb3 was
+        // observed on hardware (2026-12-09) while later attempts connected.
+        var discovered = false
+        for (attempt in 1..2) {
+            val discovery = CompletableDeferred<Boolean>()
+            discoveryWaiter = discovery
+            val discoveryStarted = runCatching { newGatt.discoverServices() }.getOrDefault(false)
+            log("discoverServices attempt=$attempt started=$discoveryStarted")
+            if (!discoveryStarted) {
+                discoveryWaiter = null
+                break
+            }
+            discovered = withTimeoutOrNull(10_000) { discovery.await() } ?: false
             discoveryWaiter = null
-            close()
-            return@withContext AppResult.Failure(AppError.Protocol("Could not start service discovery."))
+            log("discovery attempt=$attempt ok=$discovered writeProps=${writeCharacteristic?.properties} notifyProps=${notifyCharacteristic?.properties}")
+            if (discovered) break
+            delay(800)
         }
-        val discovered = withTimeoutOrNull(10_000) { discovery.await() } ?: false
-        discoveryWaiter = null
         if (!discovered) {
             close()
             return@withContext AppResult.Failure(
@@ -144,14 +178,28 @@ class AbMateTransport(
         }
         val notificationsEnabled = withTimeoutOrNull(5_000) { notifyDeferred.await() } ?: false
         notifyWaiter = null
+        log("notifications enabled=$notificationsEnabled")
         if (!notificationsEnabled) {
             close()
             return@withContext AppResult.Failure(AppError.Protocol("The glasses did not confirm notifications."))
         }
 
-        runCatching { newGatt.requestMtu(TransportSpec.TARGET_MTU) }
+        // Await MTU negotiation before the first write: frames are 25 bytes,
+        // larger than the default MTU payload (20), so writing during the
+        // negotiation can fail or be dropped by the stack.
+        val mtuDeferred = CompletableDeferred<Int>()
+        mtuWaiter = mtuDeferred
+        val mtuStarted = runCatching { newGatt.requestMtu(TransportSpec.TARGET_MTU) }.getOrDefault(false)
+        val negotiatedMtu = if (mtuStarted) {
+            withTimeoutOrNull(2_500) { mtuDeferred.await() }
+        } else {
+            null
+        }
+        mtuWaiter = null
+        log("mtu started=$mtuStarted negotiated=$negotiatedMtu")
         assembler.reset()
         _connected.value = true
+        log("connected")
         AppResult.Success(Unit)
     }
 
@@ -182,6 +230,7 @@ class AbMateTransport(
 
         val encoded = FrameCodec.encode(command, payload, sequence)
         sequence = encoded.nextSequence
+        log("send cmd=0x${command.toString(16)} payload=${payload.size}B frames=${encoded.frames.size} expectResponse=$expectResponse")
 
         val writeError = writeMutex.withLock {
             var error: AppError? = null
@@ -217,6 +266,7 @@ class AbMateTransport(
                 null
             }
         }
+        if (message == null) log("timeout cmd=0x${command.toString(16)} after ${timeoutMs}ms")
         pending.remove(command)
         return if (message == null) {
             AppResult.Failure(AppError.Timeout)
@@ -252,7 +302,7 @@ class AbMateTransport(
     private suspend fun writeFrame(frame: ByteArray): Int? {
         val gatt = gatt ?: return -1
         val characteristic = writeCharacteristic ?: return -1
-        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        characteristic.writeType = writeType
 
         val waiter = CompletableDeferred<Int>()
         writeWaiter = waiter
@@ -261,7 +311,7 @@ class AbMateTransport(
             gatt.writeCharacteristic(
                 characteristic,
                 frame,
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                writeType,
             )
         } else {
             @Suppress("DEPRECATION")
@@ -271,16 +321,20 @@ class AbMateTransport(
         }
         if (started != BluetoothGatt.GATT_SUCCESS) {
             writeWaiter = null
+            log("writeFrame started status=$started len=${frame.size} type=$writeType")
             return started
         }
 
         val status = withTimeoutOrNull(2_000) { waiter.await() }
         writeWaiter = null
+        log("writeFrame callback status=$status len=${frame.size}")
         return status
     }
 
     private fun handleNotification(value: ByteArray) {
+        log("notify ${value.size}B: ${value.take(48).toByteArray().toHex()}")
         for (message in assembler.offer(value)) {
+            log("assembled cmd=0x${message.command.toString(16)} type=${message.type} payload=${message.payload.size}B")
             pending[message.command]?.let { waiter ->
                 if (message.type == CommandId.TYPE_RESPONSE || message.type == CommandId.TYPE_NOTIFICATION) {
                     waiter.complete(message)
@@ -336,6 +390,13 @@ class AbMateTransport(
             }
             writeCharacteristic = write
             notifyCharacteristic = notify
+            writeType = if (write.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0) {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            } else if (write.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0) {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            }
             discoveryWaiter?.complete(true)
         }
 
@@ -380,8 +441,15 @@ class AbMateTransport(
             }
         }
 
-        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            // Best effort: the stock app also tolerates a refused MTU request.
+        override fun onMtuChanged(gatt: BluetoothGatt, status: Int, mtu: Int) {
+            // Tolerated either way (stock tolerates a refused MTU), but
+            // connect() waits for this callback before the first write.
+            log("onMtuChanged status=$status mtu=$mtu")
+            mtuWaiter?.let { if (!it.isCompleted) it.complete(mtu) }
         }
+    }
+
+    private companion object {
+        const val MAX_LOG_LINES = 300
     }
 }

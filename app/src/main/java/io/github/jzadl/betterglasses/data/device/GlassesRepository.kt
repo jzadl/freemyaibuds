@@ -137,6 +137,15 @@ class GlassesRepository(
         ) {
             return AppResult.Failure(AppError.Protocol("Connect to the glasses first."))
         }
+        // One retry: the first request right after connecting can race MTU
+        // negotiation / glasses wake-up on hardware. Read-only, so safe.
+        val first = requestInfoOnce()
+        if (first is AppResult.Success) return first
+        kotlinx.coroutines.delay(800)
+        return requestInfoOnce()
+    }
+
+    private suspend fun requestInfoOnce(): AppResult<Unit> {
         val response = transport.send(
             CommandId.DEVICE_INFO,
             Payloads.GLASS_INFO_KEYS,
@@ -357,6 +366,8 @@ class GlassesRepository(
         _wifiBaseUrl.value = null
         _wifiDirectMac.value = null
     }
+
+    fun diagnostics(): List<String> = transport.diagnostics()
 
     fun report(message: String) {
         _events.tryEmit(message)
