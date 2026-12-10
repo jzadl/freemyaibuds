@@ -19,6 +19,6 @@ class AppContainer(context: Context) {
     val scanner = BleScanner(appContext, scope)
     val glasses = GlassesRepository(appContext, scope, settings)
     val classic = ClassicBluetoothRepository(appContext, scope)
-    val wifi = WifiP2pController(appContext, scope)
+    val wifi = WifiP2pController(appContext, scope) { message -> glasses.logDiagnostic(message) }
     val media = MediaClient(appContext)
 }

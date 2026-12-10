@@ -514,3 +514,14 @@ Fix: restructure `ensureWifiSession` to stock order
 (E6 → begin mode → advisory EC wait → F2 wait → P2P join), splitting
 `GlassesRepository` into `beginFileServer`/`beginLiveStream` +
 `awaitMediaBase`/`awaitRtspUrl`, and tracking `0xEC` config state.
+
+
+## 2026-12-09 – Build f65a561: F2 now arrives; RTSP rejected with 0xFE, file start 0x01, P2P join silent
+
+Evidence (diagnostics `…-213430.txt`, one session):
+1. FILE attempt: `0xE6` → `0xE7` (status 0) → `0xEC`=2 and `0xF2` (6B MAC `60:C2:2A:57:61:60`) arrive ~3s later. Order fix works.
+2. RTSP attempts: `0xE8` answered `0xFE` immediately every time (our tier payload), stock response codes (ByteToInteger handler + `startRtspInternal$1$1` callback): 0=ok, 1/3/5/4=file-transfer error, 6=unsupported, anything else=operation error. Stock app live path `DeviceStartStreamingRequest.Companion.live()` sends EMPTY payload (firmware defaults) — our tiers are byte-identical to stock `Tier` table (verified (1,30,60),(2,20,30),(4,10,15),(6,5,10),(8,0,5)), so firmware rejects parameters on this build/resolution. Fix: tier first, empty-payload fallback exactly as stock `live()`.
+3. Later FILE attempts: `0xE7` answers `0x01` (busy) — previous session's radio/file-server state persists (stock has no radio-off in this flow; radio times out), and nobody noticed because Wi-Fi stages were not in diagnostics. Fix: repo retries E7 once after 3s pause; all session stages now logged (`logDiagnostic` + P2P controller logger).
+4. P2P join after F2 never formed (no Wi-Fi logging existed). Stock `P2pConnector` discovers peers first, connects to the discovered peer, stops discovery before connect, clears local services and deletes persistent groups (reflective netId 0..31). We connected by bare MAC. Fix: discover → wait for peer by MAC/SSID → stop discovery → clearLocalServices → deletePersistentGroups → connect (PBC, intent 15).
+
+No guessed opcodes: empty E8 payload and P2P steps are copied from stock smali (`Companion.live()`, `startRtspInternal`, `P2pConnector.establishConnection/connectToDevice/deletePersistentGroups`).

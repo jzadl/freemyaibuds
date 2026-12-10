@@ -643,13 +643,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         if (container.wifi.status.value.connected) {
             // Group already up (previous session): just (re)start the mode.
             stage("Starting on the glasses")
+            logDiagnostic("wifi session: group already up, restarting mode")
             return beginMode()
         }
 
+        // Drop stale EC/F2/endpoint state from any earlier attempt so the
+        // waits below only complete on THIS session's notifications.
+        container.glasses.clearWifiSessionState()
         val ssid = newP2pSsid()
+        logDiagnostic("wifi session start mode=$mode ssid=$ssid")
+
         stage("Asking the glasses to start Wi-Fi")
         when (val config = container.glasses.setWifiP2p(ssid)) {
-            is AppResult.Failure -> return config
+            is AppResult.Failure -> {
+                logDiagnostic("wifi config failed: ${config.error}")
+                return config
+            }
             is AppResult.Success -> Unit
         }
 
@@ -660,37 +669,74 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             },
         )
         when (val begun = beginMode()) {
-            is AppResult.Failure -> return begun
+            is AppResult.Failure -> {
+                logDiagnostic("wifi begin-mode failed: ${begun.error}")
+                return begun
+            }
             is AppResult.Success -> Unit
         }
 
         stage("Waiting for the glasses radio")
-        // Stock gates on 0xEC == 2 here; F2 arrival below proves the same,
-        // so a missing EC makes us wait for the address, not fail.
-        container.glasses.awaitWifiConfigOpen(WAIT_FOR_MAC_MS)
+        // Stock gates on 0xEC == 2 here; the wait is advisory (F2 arrival
+        // proves the same), so keep it short and never fail on it.
+        val ecResult = container.glasses.awaitWifiConfigOpen(WIFI_CONFIG_OPEN_WAIT_MS)
+        logDiagnostic("wifi config-open wait finished: $ecResult (state=${container.glasses.wifiConfigState.value})")
 
         stage("Waiting for the Wi-Fi Direct address")
         val mac = when (val macResult = container.glasses.awaitWifiDirectMac(WAIT_FOR_MAC_MS)) {
             is AppResult.Success -> macResult.value
             is AppResult.Failure -> {
                 stage("Searching for the glasses hotspot")
-                awaitPeerAddress(ssid) ?: return AppResult.Failure(macResult.error)
+                awaitPeerAddress(ssid) ?: run {
+                    logDiagnostic("wifi address not received and no peer found ssid=$ssid")
+                    return AppResult.Failure(macResult.error)
+                }
             }
         }
+        logDiagnostic("wifi direct address=$mac")
+
+        stage("Finding the glasses hotspot")
+        // Stock P2pConnector discovers peers first and connects to the
+        // discovered peer; connecting by bare MAC often never forms a
+        // group on some phones (observed on OPPO/Android 16).
+        val discoveredMac = awaitPeerByAddress(mac, ssid)
+        val targetMac = discoveredMac ?: mac
+        logDiagnostic("wifi join target=$targetMac discovered=${discoveredMac != null}")
 
         stage("Joining the glasses Wi-Fi group")
-        container.wifi.connect(mac)
+        container.wifi.connect(targetMac)
         val group = withTimeoutOrNull(GROUP_TIMEOUT_MS) {
             container.wifi.status
                 .filter { it.connected && !it.groupOwnerAddress.isNullOrBlank() }
                 .first()
         }
         return if (group != null) {
+            logDiagnostic("wifi group formed owner=${group.groupOwnerAddress}")
             AppResult.Success(Unit)
         } else {
+            logDiagnostic("wifi group did not form within ${GROUP_TIMEOUT_MS}ms")
             AppResult.Failure(AppError.Wifi("The Wi-Fi Direct group did not form. Move closer and retry."))
         }
     }
+
+    /** Waits for peer discovery to surface [mac] (or the session SSID name). */
+    private suspend fun awaitPeerByAddress(mac: String, ssid: String): String? {
+        container.wifi.discover()
+        val found = withTimeoutOrNull(PEER_DISCOVERY_TIMEOUT_MS) {
+            container.wifi.status.filter { status ->
+                status.peers.any { peer ->
+                    peer.address.equals(mac, ignoreCase = true) ||
+                        peer.name.equals(ssid, ignoreCase = true)
+                }
+            }.first()
+        } ?: return null
+        return found.peers.firstOrNull { peer ->
+            peer.address.equals(mac, ignoreCase = true) ||
+                peer.name.equals(ssid, ignoreCase = true)
+        }?.address?.takeIf { it.isNotBlank() }
+    }
+
+    private fun logDiagnostic(message: String) = container.glasses.logDiagnostic(message)
 
     private suspend fun awaitPeerAddress(ssid: String): String? {
         container.wifi.discover()
@@ -951,7 +997,9 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private const val WAIT_FOR_MAC_MS = 30_000L
-        private const val GROUP_TIMEOUT_MS = 25_000L
+        private const val GROUP_TIMEOUT_MS = 30_000L
+        private const val WIFI_CONFIG_OPEN_WAIT_MS = 8_000L
+        private const val PEER_DISCOVERY_TIMEOUT_MS = 25_000L
         private const val PEER_POLLS = 40
         private const val PEER_POLL_INTERVAL_MS = 500L
 

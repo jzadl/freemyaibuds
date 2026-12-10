@@ -339,29 +339,54 @@ class GlassesRepository(
      */
     suspend fun beginLiveStream(quality: StreamQuality): AppResult<Unit> {
         _rtspUrl.value = null
+        val tier = sendStreamStart(Payloads.stream(quality.wire))
+        when (tier) {
+            is AppResult.Failure -> return tier
+            is AppResult.Success -> {
+                val status = tier.value
+                if (status == null || status == 0) return AppResult.Success(Unit)
+                // Stock's app live path (DeviceStartStreamingRequest
+                // .Companion.live()) sends an EMPTY payload and lets the
+                // firmware pick defaults; some firmware builds reject
+                // tier parameters with a nonzero code (observed 0xFE).
+                logDiagnostic("rtsp tier payload rejected status=$status; retrying with empty payload")
+                return when (val empty = sendStreamStart(Payloads.empty())) {
+                    is AppResult.Failure -> empty
+                    is AppResult.Success -> {
+                        val emptyStatus = empty.value
+                        if (emptyStatus == null || emptyStatus == 0) {
+                            AppResult.Success(Unit)
+                        } else {
+                            AppResult.Failure(
+                                AppError.Protocol(
+                                    "The glasses could not start the live stream (code ${emptyStatus and 0xFF}).",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Returns the numeric status code, or null for inline-URL/timeout replies. */
+    private suspend fun sendStreamStart(payload: ByteArray): AppResult<Int?> {
         val sent = transport.send(
             CommandId.STREAM,
-            Payloads.stream(quality.wire),
+            payload,
             timeoutMs = 6_000,
         )
         if (sent is AppResult.Failure && sent.error != AppError.Timeout) return sent
-
-        val payload = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
-        val text = payload.utf8Trimmed()
+        val bytes = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
+        val text = bytes.utf8Trimmed()
         val inline = text
             .takeIf { it.contains('.') || it.contains(':') }
             ?.let { EndpointNormalizer.rtspUrl(it) }
         if (inline != null) {
             _rtspUrl.value = inline
-            return AppResult.Success(Unit)
+            return AppResult.Success(null)
         }
-        val status = statusCode(payload)
-        if (status != null && status != 0) {
-            return AppResult.Failure(
-                AppError.Protocol("The glasses could not start the live stream (code ${status and 0xFF})."),
-            )
-        }
-        return AppResult.Success(Unit)
+        return AppResult.Success(statusCode(bytes))
     }
 
     suspend fun awaitRtspUrl(timeoutMs: Long = LIVE_URL_TIMEOUT_MS): AppResult<String> {
@@ -378,29 +403,55 @@ class GlassesRepository(
      */
     suspend fun beginFileServer(): AppResult<Unit> {
         _wifiBaseUrl.value = null
+        val first = sendFileServerStart()
+        when (first) {
+            is AppResult.Failure -> return first
+            is AppResult.Success -> {
+                val status = first.value
+                if (status == null || status == 0) return AppResult.Success(Unit)
+                // Observed on hardware: after an interrupted session the
+                // firmware answers 1 (busy/already running) while its
+                // radio state settles. Pause and retry once (stock has
+                // no radio-off command in this flow; the radio times out).
+                logDiagnostic("file server start status=$status; pausing and retrying once")
+                kotlinx.coroutines.delay(FILE_START_RETRY_DELAY_MS)
+                return when (val second = sendFileServerStart()) {
+                    is AppResult.Failure -> second
+                    is AppResult.Success -> {
+                        val retryStatus = second.value
+                        if (retryStatus == null || retryStatus == 0) {
+                            AppResult.Success(Unit)
+                        } else {
+                            AppResult.Failure(
+                                AppError.Protocol(
+                                    "The glasses rejected the file server request (code ${retryStatus and 0xFF}).",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Returns the numeric status code, or null for inline-URL/timeout replies. */
+    private suspend fun sendFileServerStart(): AppResult<Int?> {
         val sent = transport.send(
             CommandId.WIFI_FILE_ADDRESS,
             Payloads.empty(),
             timeoutMs = 8_000,
         )
         if (sent is AppResult.Failure && sent.error != AppError.Timeout) return sent
-
-        val payload = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
-        val text = payload.utf8Trimmed()
+        val bytes = (sent as? AppResult.Success)?.value?.payload ?: ByteArray(0)
+        val text = bytes.utf8Trimmed()
         val inline = text
             .takeIf { it.contains('.') || it.contains(':') }
             ?.let { EndpointNormalizer.httpBase(it) }
         if (inline != null) {
             _wifiBaseUrl.value = inline
-            return AppResult.Success(Unit)
+            return AppResult.Success(null)
         }
-        val status = statusCode(payload)
-        if (status != null && status != 0) {
-            return AppResult.Failure(
-                AppError.Protocol("The glasses rejected the file server request (code ${status and 0xFF})."),
-            )
-        }
-        return AppResult.Success(Unit)
+        return AppResult.Success(statusCode(bytes))
     }
 
     /** Waits for the `0xEC` config-state notification == 2 (stock's open gate). */
@@ -439,6 +490,9 @@ class GlassesRepository(
         _wifiDirectMac.value = null
         _wifiConfigState.value = null
     }
+
+    /** Adds a session-stage line to the exported diagnostics log. */
+    fun logDiagnostic(message: String) = transport.userLog(message)
 
     fun currentDeviceAddress(): String? = currentAddress
 
@@ -535,8 +589,9 @@ class GlassesRepository(
     }
 
     private companion object {
-        const val LIVE_URL_TIMEOUT_MS = 15_000L
-        const val MEDIA_BASE_TIMEOUT_MS = 20_000L
+        const val LIVE_URL_TIMEOUT_MS = 30_000L
+        const val MEDIA_BASE_TIMEOUT_MS = 30_000L
+        const val FILE_START_RETRY_DELAY_MS = 3_000L
         val MAC_PATTERN = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
     }
 }

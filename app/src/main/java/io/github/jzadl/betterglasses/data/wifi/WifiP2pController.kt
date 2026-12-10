@@ -24,7 +24,11 @@ import kotlinx.coroutines.flow.update
 class WifiP2pController(
     private val context: Context,
     @Suppress("unused") private val scope: CoroutineScope,
+    private val logger: ((String) -> Unit)? = null,
 ) {
+    private fun log(message: String) {
+        runCatching { logger?.invoke(message) }
+    }
     private val manager: WifiP2pManager? = context.getSystemService(WifiP2pManager::class.java)
     private val channel: WifiP2pManager.Channel? = manager?.initialize(
         context,
@@ -82,8 +86,12 @@ class WifiP2pController(
         _status.update { it.copy(discovering = true, error = null) }
         runCatching {
             manager.discoverPeers(channel, actionListener(
-                onSuccess = { _status.update { it.copy(discovering = false) } },
+                onSuccess = {
+                    log("p2p discoverPeers started")
+                    _status.update { it.copy(discovering = false) }
+                },
                 onFailure = { reason ->
+                    log("p2p discoverPeers failed reason=$reason")
                     _status.update {
                         it.copy(
                             discovering = false,
@@ -113,6 +121,25 @@ class WifiP2pController(
             _status.update { it.copy(error = AppError.Wifi("Turn on Wi-Fi to connect to the glasses.")) }
             return
         }
+        log("p2p connect requested address=$address")
+        // Stock P2pConnector stops any running discovery, clears local
+        // services and deletes persistent groups before connecting;
+        // stale persistent groups make later joins fail on some phones.
+        runCatching {
+            manager.stopPeerDiscovery(channel, actionListener(
+                onSuccess = { proceedToConnect(address) },
+                onFailure = { proceedToConnect(address) },
+            ))
+        }.onFailure { proceedToConnect(address) }
+    }
+
+    private fun proceedToConnect(address: String) {
+        val manager = manager ?: return
+        val channel = channel ?: return
+        runCatching {
+            manager.clearLocalServices(channel, actionListener(onSuccess = { }, onFailure = { }))
+        }
+        deletePersistentGroups()
         val config = WifiP2pConfig().apply {
             deviceAddress = address
             wps.setup = WpsInfo.PBC
@@ -125,20 +152,58 @@ class WifiP2pController(
         _status.update { it.copy(error = null, discovering = false) }
         runCatching {
             manager.connect(channel, config, actionListener(
-                onSuccess = { refresh() },
+                onSuccess = {
+                    log("p2p connect accepted address=$address")
+                    refresh()
+                },
                 onFailure = { reason ->
+                    log("p2p connect failed address=$address reason=$reason (${reasonName(reason)})")
                     _status.update {
                         it.copy(error = AppError.Wifi("Could not join the glasses Wi-Fi group (${reasonName(reason)})."))
                     }
                 },
             ))
         }.onFailure { failure ->
+            log("p2p connect threw address=$address error=${failure.message}")
             _status.update {
                 it.copy(
                     error = AppError.Wifi(failure.message ?: "Could not join the Wi-Fi group."),
                 )
             }
         }
+    }
+
+    /** Best-effort reflective persistent-group cleanup (stock does netId 0..31). */
+    private fun deletePersistentGroups() {
+        val manager = manager ?: return
+        val channel = channel ?: return
+        val method = runCatching {
+            WifiP2pManager::class.java.getMethod(
+                "deletePersistentGroup",
+                WifiP2pManager.Channel::class.java,
+                Int::class.javaPrimitiveType,
+            )
+        }.getOrNull() ?: run {
+            log("p2p deletePersistentGroup unavailable")
+            return
+        }
+        var deleted = 0
+        for (netId in 0..31) {
+            runCatching {
+                method.invoke(manager, channel, netId)
+                deleted++
+            }
+        }
+        log("p2p deletePersistentGroups attempted=$deleted")
+    }
+
+    fun stopDiscovery() {
+        val manager = manager ?: return
+        val channel = channel ?: return
+        runCatching {
+            manager.stopPeerDiscovery(channel, actionListener(onSuccess = { }, onFailure = { }))
+        }
+        _status.update { it.copy(discovering = false) }
     }
 
     fun removeGroup() {
@@ -203,6 +268,7 @@ class WifiP2pController(
         if (manager == null || channel == null) return
         runCatching {
             manager.requestConnectionInfo(channel) { info ->
+                log("p2p connectionInfo formed=${info.groupFormed} owner=${info.groupOwnerAddress?.hostAddress}")
                 val address = if (info.groupFormed) info.groupOwnerAddress?.hostAddress else null
                 _status.update {
                     it.copy(

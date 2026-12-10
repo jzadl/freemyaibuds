@@ -100,6 +100,9 @@ class AbMateTransport(
     /** Recent transport events (stages, writes, notifications) for diagnostics export. */
     fun diagnostics(): List<String> = synchronized(logLines) { logLines.toList() }
 
+    /** Adds a caller-provided line (e.g. Wi-Fi session stages) to diagnostics. */
+    fun userLog(message: String) = log(message)
+
     private fun log(message: String) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         synchronized(logLines) {
