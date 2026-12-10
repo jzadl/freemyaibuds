@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09
+Last updated: 2026-12-09 (text push implemented; still untested on hardware, CI pending)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is
@@ -72,7 +72,7 @@ Ranking is recorded in `docs/decisions.md` (D-013).
 | Export diagnostics (redacted) | Done | cache file shared through the app FileProvider |
 | Per-device reconnect shortcut | Done | saved address/name, reconnect button on Home |
 | Media file deletion | Done | deletes only files inside the app media folder, with a dialog |
-| Glasses text push (`0xFA`) | Planned | opcode mapped in `CommandId`, no UI yet |
+| Glasses text push (`0xFA`) | Untested | UTF-8 string, 320-byte fragment limit enforced pre-send, fire-and-forget (no response documented); unit tests cover trimming/limits |
 | On-device assistant with pluggable endpoint | Planned | no vendor credentials; design deferred |
 
 ## Unit tests

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
@@ -25,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.jzadl.betterglasses.data.protocol.DeviceText
+import io.github.jzadl.betterglasses.data.protocol.Payloads
 import io.github.jzadl.betterglasses.domain.ConnectionState
 import io.github.jzadl.betterglasses.domain.DeviceSnapshot
 import io.github.jzadl.betterglasses.ui.MainUiState
@@ -73,6 +76,7 @@ fun GlassesScreen(
     onSetAudioLimit: (Int) -> Unit,
     onTakePhoto: () -> Unit,
     onToggleRecording: () -> Unit,
+    onPushText: (String) -> Unit,
     onRefresh: () -> Unit,
 ) {
     var pendingWrite by remember { mutableStateOf<PendingWrite?>(null) }
@@ -142,6 +146,7 @@ fun GlassesScreen(
                     )
                 }
                 item { RecordingControls(state, onTakePhoto, onToggleRecording) }
+                item { TextPushControls(state, onPushText) }
                 item {
                     LimitsControls(
                         snapshot = state.snapshot,
@@ -402,6 +407,70 @@ private fun RecordingControls(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun TextPushControls(
+    state: MainUiState,
+    onPushText: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    val trimmed = text.trim()
+    val byteCount = trimmed.toByteArray(Charsets.UTF_8).size
+    val tooLong = byteCount > Payloads.MAX_PUSH_TEXT_BYTES
+    val canSend = trimmed.isNotEmpty() && !tooLong && !state.textPush.busy
+
+    Card {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Text to glasses", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Shows a short message on the glasses display. The text is sent as UTF-8; " +
+                    "the glasses send no reply, so success means the write completed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Message") },
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                isError = tooLong,
+                supportingText = {
+                    Text(
+                        if (tooLong) {
+                            "$byteCount UTF-8 bytes — limit is ${Payloads.MAX_PUSH_TEXT_BYTES}. Shorten the message."
+                        } else {
+                            "$byteCount of ${Payloads.MAX_PUSH_TEXT_BYTES} UTF-8 bytes"
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    enabled = canSend,
+                    onClick = { onPushText(trimmed) },
+                ) {
+                    Icon(Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (state.textPush.busy) "Sending…" else "Send")
+                }
+                TextButton(
+                    onClick = { text = "" },
+                    enabled = text.isNotEmpty() && !state.textPush.busy,
+                ) { Text("Clear") }
+            }
+            state.textPush.lastText?.let { last ->
+                Text(
+                    "Last sent: $last",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

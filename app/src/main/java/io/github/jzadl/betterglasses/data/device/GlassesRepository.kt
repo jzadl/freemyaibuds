@@ -190,6 +190,34 @@ class GlassesRepository(
             it.copy(audioLimitMinutes = minutes)
         }
 
+    /**
+     * Pushes [text] to the glasses display with `0xFA`. The stock mapping
+     * documents no response for this opcode, so it is sent fire-and-forget:
+     * a write failure is reported, but no status byte is interpreted.
+     */
+    suspend fun pushText(text: String): AppResult<Unit> {
+        val payload = Payloads.pushText(text) ?: return AppResult.Failure(
+            AppError.Protocol(
+                "Text is empty or longer than ${Payloads.MAX_PUSH_TEXT_BYTES} UTF-8 bytes." +
+                    " Shorten it and try again.",
+            ),
+        )
+        val sent = transport.send(
+            CommandId.PUSH_TEXT,
+            payload,
+            timeoutMs = 6_000,
+            expectResponse = false,
+        )
+        return when (sent) {
+            is AppResult.Success -> {
+                _events.tryEmit("Text sent to the glasses.")
+                AppResult.Success(Unit)
+            }
+
+            is AppResult.Failure -> sent
+        }
+    }
+
     suspend fun takePhoto(): AppResult<Unit> = simpleCommand(
         CommandId.TAKE_PHOTO,
         byteArrayOf(0),

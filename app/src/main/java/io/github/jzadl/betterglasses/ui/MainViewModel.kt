@@ -63,6 +63,11 @@ data class CaptureUiState(
     val recording: Boolean = false,
 )
 
+data class TextPushUiState(
+    val busy: Boolean = false,
+    val lastText: String? = null,
+)
+
 data class MainUiState(
     val settings: AppSettings = AppSettings(),
     val connection: ConnectionState = ConnectionState.Disconnected,
@@ -75,6 +80,7 @@ data class MainUiState(
     val live: LiveState = LiveState.Idle,
     val media: MediaUiState = MediaUiState(),
     val capture: CaptureUiState = CaptureUiState(),
+    val textPush: TextPushUiState = TextPushUiState(),
     val nowPlaying: MediaEntry? = null,
 )
 
@@ -256,6 +262,29 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } finally {
                 _state.update { it.copy(capture = it.capture.copy(busy = false)) }
+            }
+        }
+    }
+
+    fun pushText(text: String) {
+        if (state.value.textPush.busy) return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return notify("Type some text to send to the glasses.", isError = true)
+        _state.update { it.copy(textPush = it.textPush.copy(busy = true)) }
+        viewModelScope.launch {
+            try {
+                when (val result = container.glasses.pushText(trimmed)) {
+                    is AppResult.Success -> _state.update {
+                        it.copy(textPush = TextPushUiState(lastText = trimmed))
+                    }
+
+                    is AppResult.Failure -> {
+                        _state.update { it.copy(textPush = it.textPush.copy(busy = false)) }
+                        notify(result.error.userMessage, isError = true)
+                    }
+                }
+            } finally {
+                _state.update { it.copy(textPush = it.textPush.copy(busy = false)) }
             }
         }
     }

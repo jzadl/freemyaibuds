@@ -205,7 +205,7 @@ reported by the device. Writing volume uses config key `0x8E` for glasses.
 | `F6` | Glass work state | struct | request |
 | `F7` | Set glass config | TLV | request |
 | `F8` | Glass word / text | TLV/string | request |
-| `FA` | Push text | string | request |
+| `FA` | Push text | UTF-8 string, max 320 bytes | request, no documented response |
 | `FB` | Glass control | command | request |
 | `FC` | Debug | command | request |
 
@@ -283,6 +283,15 @@ Payload is `[key][length][value…]` for each setting, concatenated.
 
 Only send writable keys after reading the current value and asking the user to
 confirm. `0x8B` is never written: it is the vendor authorization state.
+
+### Text push (`0xFA`)
+
+Payload is the message as a bare UTF-8 string (no TLV, no terminator added).
+The frame codec fragments at 20 bytes per frame and allows at most 16
+fragments, so the largest sendable payload is 320 bytes; longer text is
+rejected before any write. No response shape is documented in the stock
+mapping, so the app treats the command as fire-and-forget: a completed GATT
+write is success, a failed write is the error. Untested on hardware.
 
 ## Wi-Fi config TLV (`0xE6`)
 

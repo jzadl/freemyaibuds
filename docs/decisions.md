@@ -192,3 +192,18 @@ inventing an endpoint. A nonzero `0xE8` status is surfaced as a protocol error;
 it is never retried automatically because a second start can leave the camera in
 an unknown state.
 
+
+## D-020 – Text push (`0xFA`) is fire-and-forget and byte-limited
+
+**Decision:** Send the message as a trimmed UTF-8 string with
+`expectResponse = false`. Reject blank text and anything over 320 UTF-8 bytes
+before writing; the UI shows the byte count and disables Send when over.
+
+**Why:** The stock mapping documents `0xFA` as a request string with no
+response shape, so interpreting a first payload byte as a status code (as
+`simpleCommand` does) could misreport an echo as a rejection, and waiting for
+a reply that never comes would report a false timeout. The 320-byte cap is
+the frame codec's hard limit (16 fragments × 20 bytes); `FrameCodec.encode`
+throws past it, so validation must happen in `Payloads.pushText`, which is
+unit-tested including multi-byte characters.
+

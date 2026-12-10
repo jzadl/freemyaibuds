@@ -85,6 +85,31 @@ class PayloadsTest {
     }
 
     @Test
+    fun `push text is trimmed utf-8`() {
+        assertArrayEquals("hello".toByteArray(Charsets.UTF_8), Payloads.pushText("  hello  "))
+        assertArrayEquals(
+            "café".toByteArray(Charsets.UTF_8),
+            Payloads.pushText("café"),
+        )
+    }
+
+    @Test
+    fun `push text rejects blank input`() {
+        assertNull(Payloads.pushText(""))
+        assertNull(Payloads.pushText("   \n\t "))
+    }
+
+    @Test
+    fun `push text enforces the fragmentable byte limit`() {
+        val exactlyMax = "a".repeat(Payloads.MAX_PUSH_TEXT_BYTES)
+        assertEquals(Payloads.MAX_PUSH_TEXT_BYTES, Payloads.pushText(exactlyMax)?.size)
+        assertNull(Payloads.pushText(exactlyMax + "a"))
+        // 161 two-byte characters are 322 UTF-8 bytes despite the short length.
+        assertNull(Payloads.pushText("é".repeat(161)))
+        assertEquals(320, Payloads.pushText("é".repeat(160))?.size)
+    }
+
+    @Test
     fun `all stream qualities match the observed wire values`() {
         assertArrayEquals(byteArrayOf(0x01, 0x1E, 0x3C), StreamQuality.LOW.wire)
         assertArrayEquals(byteArrayOf(0x02, 0x14, 0x1E), StreamQuality.MEDIUM.wire)

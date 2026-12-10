@@ -48,6 +48,21 @@ object Payloads {
 
     fun stream(quality: ByteArray): ByteArray = quality.copyOf()
 
+    /**
+     * Payload for the `0xFA` push-text request: the trimmed text as UTF-8.
+     * Returns null for blank text or text that cannot be fragmented by
+     * [FrameCodec] (at most 16 frames of [FrameCodec.DEFAULT_FRAGMENT_SIZE]).
+     */
+    fun pushText(text: String, maxBytes: Int = MAX_PUSH_TEXT_BYTES): ByteArray? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return null
+        val bytes = trimmed.toByteArray(Charsets.UTF_8)
+        return bytes.takeIf { it.size <= maxBytes }
+    }
+
+    /** Maximum push-text payload the frame codec can fragment (16 x 20). */
+    const val MAX_PUSH_TEXT_BYTES: Int = 16 * FrameCodec.DEFAULT_FRAGMENT_SIZE
+
     fun parseVolume(payload: ByteArray): VolumeState? {
         if (payload.isEmpty()) return null
         if (payload.size >= 3) {
