@@ -470,3 +470,47 @@ missing files, optional `0xEB` delete from glasses afterwards).
 Prevention: assembler tests must include foreign packets interleaved
 with valid frames; any protocol stream that shares a characteristic
 with debug/vendor traffic needs a resync strategy, not offset trust.
+
+### 2026-12-09 – Wi-Fi Direct never opens: start-mode order found in stock connector
+
+Symptom: On the correct build (`b420453`) BLE is fully healthy
+(battery/firmware/model/volume/photo all round-trip), `0xE6` replies
+status 0 every time, but no `0xF2` Wi-Fi-Direct-address notification
+ever arrives and every Wi-Fi attempt ends in "glasses could not be
+found".
+
+Evidence: Transport log `better-glasses-20261209-211149.txt` — three
+`0xE6` sends, three assembled `0xE6` type-2 replies payload `[00]`,
+zero `0xF2`/`0xEC` frames in the following minutes. Tracing
+`AbMateWifiP2pConnector.establishConnection` in the stock smali:
+
+1. Why does the glasses Wi-Fi never open? The `0xF2` notification is
+   only sent after Wi-Fi Direct is actually opened by the firmware.
+2. Why does our `0xE6` not open it? `0xE6` only writes the Wi-Fi
+   config (mode/SSID/password/channel); stock then immediately sends
+   the mode start command.
+3. Why did we wait for `0xF2` before sending `0xE7`/`0xE8`? Our
+   session order was E6 → wait F2 → join P2P → E7/E8 — exactly
+   inverted versus stock's E6 → startMode(E7/E8) → wait config-state
+   (`0xEC` == 2) → wait F2 → join P2P → endpoint notification.
+4. Why did the firmware accept `0xE6` (status 0) yet stay silent? It
+   stored the config and waited for the start command that never came.
+5. Why could Phase 1 miss this? The sequence spans three classes
+   (`AbMateWifiP2pConnector`, `AbMateWifiConnector.startMode`,
+   `ABMateManager` internals); each request was documented correctly
+   in isolation, but their ordering was never traced.
+6. Why did peer-search fallback not rescue the session? The hotspot
+   genuinely never opens without the start command, so no peer exists
+   to find.
+7. Why is the config-state gate (`0xEC` == 2) not load-bearing for
+   us? Stock waits for it between startMode and F2; the F2 arrival
+   itself proves the radio is open, so we treat EC as advisory.
+
+Root cause: session establishment order — the mode start command
+(`0xE7` file server / `0xE8` RTSP) must be sent immediately after
+`0xE6`, before waiting for `0xF2`.
+
+Fix: restructure `ensureWifiSession` to stock order
+(E6 → begin mode → advisory EC wait → F2 wait → P2P join), splitting
+`GlassesRepository` into `beginFileServer`/`beginLiveStream` +
+`awaitMediaBase`/`awaitRtspUrl`, and tracking `0xEC` config state.

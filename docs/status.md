@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (correct build `4b490ae` verified on hardware: probe/coprocessor/info/photo/volume round-trips work; assembler resync for foreign packets, binary firmware formatting, FlowRow layouts, and media auto-sync+delete-after-download implemented — hardware retest pending; see `docs/debug-log.md`)
+Last updated: 2026-12-09 (Wi-Fi session order corrected to stock: 0xE6 -> start-mode 0xE7/0xE8 -> 0xEC open gate -> 0xF2 -> P2P join; assembler resync + binary firmware + FlowRow layouts + media auto-sync landed; user-supplied logo set as launcher/onboarding icon. Hardware retest of Wi-Fi pending.)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is

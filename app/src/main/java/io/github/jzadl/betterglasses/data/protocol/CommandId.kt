@@ -35,6 +35,7 @@ object CommandId {
     const val SET_CONFIG = 0xF7
     const val PUSH_TEXT = 0xFA
     const val DELETE_FILE = 0xEB
+    const val WIFI_INFO = 0xEC
     const val GLASS_CONTROL = 0xFB
 
     const val TYPE_REQUEST = 1

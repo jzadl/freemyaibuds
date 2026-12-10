@@ -49,6 +49,9 @@ class GlassesRepository(
     private val _wifiBaseUrl = MutableStateFlow<String?>(null)
     val wifiBaseUrl: StateFlow<String?> = _wifiBaseUrl.asStateFlow()
 
+    private val _wifiConfigState = MutableStateFlow<Int?>(null)
+    val wifiConfigState: StateFlow<Int?> = _wifiConfigState.asStateFlow()
+
     private val _wifiDirectMac = MutableStateFlow<String?>(null)
     val wifiDirectMac: StateFlow<String?> = _wifiDirectMac.asStateFlow()
 
@@ -79,6 +82,15 @@ class GlassesRepository(
                         if (raw.isNotBlank()) {
                             val url = EndpointNormalizer.rtspUrl(raw)
                             if (url != null) _rtspUrl.value = url
+                        }
+                    }
+
+                    CommandId.WIFI_INFO -> {
+                        // Stock ByteToIntegerPayloadHandler on 0xEC
+                        // notifications publishes the Wi-Fi config state;
+                        // state 2 means the radio is open (stock gate).
+                        message.payload.firstOrNull()?.let { value ->
+                            _wifiConfigState.value = value.toInt() and 0xFF
                         }
                     }
 
@@ -318,7 +330,13 @@ class GlassesRepository(
         }
     }
 
-    suspend fun requestLiveStream(quality: StreamQuality): AppResult<String> {
+    /**
+     * Sends the RTSP start request (`0xE8` + quality). Stock sends this
+     * immediately after the Wi-Fi config, BEFORE waiting for the
+     * Wi-Fi-Direct address; the RTSP URL itself arrives later as a
+     * notification once the P2P link is up (see [awaitRtspUrl]).
+     */
+    suspend fun beginLiveStream(quality: StreamQuality): AppResult<Unit> {
         _rtspUrl.value = null
         val sent = transport.send(
             CommandId.STREAM,
@@ -334,29 +352,30 @@ class GlassesRepository(
             ?.let { EndpointNormalizer.rtspUrl(it) }
         if (inline != null) {
             _rtspUrl.value = inline
-            return AppResult.Success(inline)
+            return AppResult.Success(Unit)
         }
-
         val status = statusCode(payload)
         if (status != null && status != 0) {
             return AppResult.Failure(
                 AppError.Protocol("The glasses could not start the live stream (code ${status and 0xFF})."),
             )
         }
+        return AppResult.Success(Unit)
+    }
 
-        val awaited = withTimeoutOrNull(LIVE_URL_TIMEOUT_MS) {
-            _rtspUrl.filterNotNull().first()
-        }
-        return if (awaited != null) AppResult.Success(awaited)
-        else AppResult.Failure(AppError.Timeout)
+    suspend fun awaitRtspUrl(timeoutMs: Long = LIVE_URL_TIMEOUT_MS): AppResult<String> {
+        _rtspUrl.value?.let { return AppResult.Success(it) }
+        val url = withTimeoutOrNull(timeoutMs) { _rtspUrl.filterNotNull().first() }
+        return if (url != null) AppResult.Success(url) else AppResult.Failure(AppError.Timeout)
     }
 
     /**
-     * `0xE7` is the stock `GlassFileManageRequest`: an empty request that starts
-     * the HTTP file server. Its response is a status integer; the matching
-     * notification carries the base URL.
+     * `0xE7` is the stock `GlassFileManageRequest`: an empty request that
+     * starts the HTTP file server. Like the RTSP start, stock sends it
+     * right after the Wi-Fi config; the base URL arrives as a
+     * notification once the P2P link is up (see [awaitWifiBaseUrl]).
      */
-    suspend fun requestMediaBase(): AppResult<String> {
+    suspend fun beginFileServer(): AppResult<Unit> {
         _wifiBaseUrl.value = null
         val sent = transport.send(
             CommandId.WIFI_FILE_ADDRESS,
@@ -372,16 +391,24 @@ class GlassesRepository(
             ?.let { EndpointNormalizer.httpBase(it) }
         if (inline != null) {
             _wifiBaseUrl.value = inline
-            return AppResult.Success(inline)
+            return AppResult.Success(Unit)
         }
-
         val status = statusCode(payload)
         if (status != null && status != 0) {
             return AppResult.Failure(
                 AppError.Protocol("The glasses rejected the file server request (code ${status and 0xFF})."),
             )
         }
-        return awaitWifiBaseUrl(MEDIA_BASE_TIMEOUT_MS)
+        return AppResult.Success(Unit)
+    }
+
+    /** Waits for the `0xEC` config-state notification == 2 (stock's open gate). */
+    suspend fun awaitWifiConfigOpen(timeoutMs: Long = 30_000): AppResult<Unit> {
+        if (_wifiConfigState.value == 2) return AppResult.Success(Unit)
+        val state = withTimeoutOrNull(timeoutMs) {
+            _wifiConfigState.filter { it == 2 }.first()
+        }
+        return if (state != null) AppResult.Success(Unit) else AppResult.Failure(AppError.Timeout)
     }
 
     suspend fun awaitWifiBaseUrl(timeoutMs: Long = 20_000): AppResult<String> {
@@ -409,6 +436,7 @@ class GlassesRepository(
         _rtspUrl.value = null
         _wifiBaseUrl.value = null
         _wifiDirectMac.value = null
+        _wifiConfigState.value = null
     }
 
     fun currentDeviceAddress(): String? = currentAddress

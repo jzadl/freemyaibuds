@@ -86,6 +86,9 @@ data class MainUiState(
     val nowPlaying: MediaEntry? = null,
 )
 
+/** Wi-Fi session kinds, mirroring stock AbMateWifiConnector.Mode start commands. */
+private enum class WifiSessionMode { FILE, RTSP }
+
 class MainViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(
         MainUiState(
@@ -360,7 +363,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         liveJob = viewModelScope.launch {
             viewModelScope.launch { container.settings.setQuality(quality) }
             _state.update { it.copy(live = LiveState.Preparing("Preparing Wi-Fi Direct")) }
-            val session = ensureWifiSession { stage ->
+            val session = ensureWifiSession(WifiSessionMode.RTSP, quality) { stage ->
                 _state.update { it.copy(live = LiveState.Preparing(stage)) }
             }
             if (session is AppResult.Failure) {
@@ -368,7 +371,7 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                 return@launch
             }
             _state.update { it.copy(live = LiveState.Preparing("Starting the glasses camera")) }
-            when (val result = container.glasses.requestLiveStream(quality)) {
+            when (val result = container.glasses.awaitRtspUrl()) {
                 is AppResult.Success -> _state.update { it.copy(live = LiveState.Playing(result.value)) }
                 is AppResult.Failure -> failLive(result.error)
             }
@@ -399,15 +402,15 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                 )
             }
-            val session = ensureWifiSession { stage ->
+            val session = ensureWifiSession(WifiSessionMode.FILE) { stage ->
                 _state.update { it.copy(media = it.media.copy(sessionStage = stage)) }
             }
             if (session is AppResult.Failure) {
                 failMedia(session.error)
                 return@launch
             }
-            _state.update { it.copy(media = it.media.copy(sessionStage = "Requesting the media server")) }
-            when (val base = container.glasses.requestMediaBase()) {
+            _state.update { it.copy(media = it.media.copy(sessionStage = "Waiting for the media server")) }
+            when (val base = container.glasses.awaitWifiBaseUrl()) {
                 is AppResult.Failure -> failMedia(base.error)
                 is AppResult.Success -> {
                     when (val catalogue = container.media.fetchCatalogue(base.value)) {
@@ -618,8 +621,30 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     // ------------------------------------------------------------------ helpers
 
-    private suspend fun ensureWifiSession(stage: (String) -> Unit): AppResult<Unit> {
-        if (container.wifi.status.value.connected) return AppResult.Success(Unit)
+    /**
+     * Stock AbMateWifiP2pConnector order: Wi-Fi config (0xE6), then the
+     * mode start command (0xE7 file server / 0xE8 RTSP), then wait for
+     * config-open (0xEC == 2, advisory) and the Wi-Fi-Direct address
+     * (0xF2), then join the P2P group. The endpoint URL notification
+     * arrives after the group is up and is awaited by the caller.
+     */
+    private suspend fun ensureWifiSession(
+        mode: WifiSessionMode,
+        quality: StreamQuality? = null,
+        stage: (String) -> Unit,
+    ): AppResult<Unit> {
+        suspend fun beginMode(): AppResult<Unit> = when (mode) {
+            WifiSessionMode.FILE -> container.glasses.beginFileServer()
+            WifiSessionMode.RTSP -> container.glasses.beginLiveStream(
+                checkNotNull(quality) { "RTSP sessions need a quality" },
+            )
+        }
+
+        if (container.wifi.status.value.connected) {
+            // Group already up (previous session): just (re)start the mode.
+            stage("Starting on the glasses")
+            return beginMode()
+        }
 
         val ssid = newP2pSsid()
         stage("Asking the glasses to start Wi-Fi")
@@ -627,6 +652,22 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
             is AppResult.Failure -> return config
             is AppResult.Success -> Unit
         }
+
+        stage(
+            when (mode) {
+                WifiSessionMode.FILE -> "Starting the glasses file server"
+                WifiSessionMode.RTSP -> "Starting the glasses camera"
+            },
+        )
+        when (val begun = beginMode()) {
+            is AppResult.Failure -> return begun
+            is AppResult.Success -> Unit
+        }
+
+        stage("Waiting for the glasses radio")
+        // Stock gates on 0xEC == 2 here; F2 arrival below proves the same,
+        // so a missing EC makes us wait for the address, not fail.
+        container.glasses.awaitWifiConfigOpen(WAIT_FOR_MAC_MS)
 
         stage("Waiting for the Wi-Fi Direct address")
         val mac = when (val macResult = container.glasses.awaitWifiDirectMac(WAIT_FOR_MAC_MS)) {
