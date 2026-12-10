@@ -80,6 +80,7 @@ class FrameAssembler {
     private data class Key(val command: Int, val type: Int, val total: Int)
 
     private var residual = ByteArray(0)
+    private var expectedSeq = 0
     private val pending = LinkedHashMap<Key, Array<ByteArray?>>()
 
     fun offer(chunk: ByteArray): List<FrameMessage> {
@@ -88,40 +89,48 @@ class FrameAssembler {
         var offset = 0
         val messages = ArrayList<FrameMessage>()
 
+        // Resync: the glasses multiplex foreign traffic onto ff18
+        // (hardware-confirmed: a `55 AA … A5 5A` packet and `0xFC`
+        // debug notifications). Stock's ResponseHandler discards each
+        // notification buffer independently, so garbage cannot poison
+        // later frames. We instead scan byte-by-byte for the next
+        // plausible header — type 1..3, fragment index in range, and
+        // (index 0 or a pending slot waiting for it) — preferring one
+        // whose sequence matches the expected counter, and falling
+        // back to the first plausible header when none matches (the
+        // expected counter itself may have desynced after a loss).
         while (buffer.size - offset >= FrameCodec.HEADER_SIZE) {
+            val sequence = buffer[offset].toInt() and 0x0F
+            val command = buffer[offset + 1].toInt() and 0xFF
             val type = buffer[offset + 2].toInt() and 0xFF
             val fragmentByte = buffer[offset + 3].toInt() and 0xFF
             val total = (fragmentByte ushr 4) + 1
             val index = fragmentByte and 0x0F
-            // Resync: the glasses multiplex foreign traffic onto ff18
-            // (hardware-confirmed: a `55 AA … A5 5A` packet and `0xFC`
-            // debug notifications). A header whose type is not 1..3 or
-            // whose fragment index is out of range cannot be a real
-            // ABMate frame — drop one byte and scan for the next header
-            // instead of trusting the offset forever. Stock discards
-            // the whole notification buffer; byte-wise resync keeps
-            // split-frame support without inheriting misalignment.
-            if (type !in 1..3 || index >= total) {
+            if (!isPlausible(command, type, total, index)) {
                 offset++
                 continue
+            }
+            if (sequence != expectedSeq) {
+                val matching = findPlausibleFrom(buffer, offset + 1, expectedSeq)
+                if (matching >= 0) {
+                    offset = matching
+                    continue
+                }
+                // No sequence-matching header ahead: accept this one as
+                // the resync point (below, once its frame is complete).
             }
             val length = buffer[offset + 4].toInt() and 0xFF
             if (buffer.size - offset < FrameCodec.HEADER_SIZE + length) break
 
-            val sequence = buffer[offset].toInt() and 0x0F
-            val command = buffer[offset + 1].toInt() and 0xFF
-
             val payloadStart = offset + FrameCodec.HEADER_SIZE
             val payload = buffer.copyOfRange(payloadStart, payloadStart + length)
             offset += FrameCodec.HEADER_SIZE + length
-
-            if (index >= total) continue
+            expectedSeq = (sequence + 1) and 0x0F
 
             if (total == 1) {
                 messages += FrameMessage(sequence, command, type, payload)
                 continue
             }
-
             val key = Key(command, type, total)
             val slots = pending.getOrPut(key) {
                 if (pending.size >= MAX_PENDING) pending.remove(pending.keys.first())
@@ -135,12 +144,40 @@ class FrameAssembler {
         }
 
         residual = if (offset >= buffer.size) ByteArray(0) else buffer.copyOfRange(offset, buffer.size)
-        if (residual.size > MAX_RESIDUAL) residual = ByteArray(0)
+        if (residual.size > MAX_RESIDUAL) {
+            residual = ByteArray(0)
+            expectedSeq = 0
+        }
         return messages
+    }
+
+    private fun isPlausible(command: Int, type: Int, total: Int, index: Int): Boolean {
+        if (type !in 1..3 || index >= total) return false
+        if (index == 0) return true
+        val slots = pending[Key(command, type, total)] ?: return false
+        return slots[index] == null
+    }
+
+    private fun findPlausibleFrom(buffer: ByteArray, from: Int, seq: Int): Int {
+        var pos = from
+        while (buffer.size - pos >= FrameCodec.HEADER_SIZE) {
+            val candidateSeq = buffer[pos].toInt() and 0x0F
+            val candidateCmd = buffer[pos + 1].toInt() and 0xFF
+            val candidateType = buffer[pos + 2].toInt() and 0xFF
+            val frag = buffer[pos + 3].toInt() and 0xFF
+            val total = (frag ushr 4) + 1
+            val index = frag and 0x0F
+            if (candidateSeq == seq && isPlausible(candidateCmd, candidateType, total, index)) {
+                return pos
+            }
+            pos++
+        }
+        return -1
     }
 
     fun reset() {
         residual = ByteArray(0)
+        expectedSeq = 0
         pending.clear()
     }
 
