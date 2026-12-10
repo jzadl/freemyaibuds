@@ -119,7 +119,7 @@ class PayloadsTest {
             byteArrayOf(0x01, 0x02, 0x05, 0x06),
             ByteArray(4) { payload[it * 2] },
         )
-        assertEquals(0, payload.last())
+        assertEquals(0, payload.last().toInt())
     }
 
     @Test
