@@ -131,3 +131,64 @@ small, testable surfaces.
 **Why:** Avoids colliding with the stock package, so both apps can be installed
 during bring-up. The stock app can keep the glasses bonded while the new client
 is tested.
+
+## D-015 – Five-tab shell with two full-screen routes
+
+**Decision:** Home, Devices, Glasses, Media, and Settings are top-level tabs.
+Live view and local playback are nested full-screen routes without the bottom
+bar. A single `MainViewModel` owns UI state and orchestration; repositories own
+Android I/O.
+
+**Why:** The tabs mirror the stock app's main jobs without copying its layout.
+Live view needs maximum screen area and a black background, so it must not be
+constrained by the tab bar. One ViewModel keeps Wi-Fi session setup and teardown
+in a single place and avoids competing reconnects from several screens.
+
+## D-016 – Confirm every persistent glasses write
+
+**Decision:** Brightness, volume, screen state, resolution, video/audio limits,
+and any other setting stored on the glasses require an explicit confirmation
+dialog before the command is sent. Read-only refresh and capture actions do not.
+
+**Why:** These writes survive a disconnect and can change how the glasses behave
+for the next user. The stock app applies them silently; an independent client
+should make the persistence visible. This also satisfies the safety rule for
+commands that are not trivially reversible.
+
+## D-017 – Snapshot through PixelCopy into MediaStore
+
+**Decision:** Capture the live player's `SurfaceView` with `PixelCopy`, encode
+PNG, and insert it into `MediaStore` under `Pictures/Better Glasses`. Android 9
+and older use the deprecated `insertImage` path with `WRITE_EXTERNAL_STORAGE`
+capped at API 28.
+
+**Why:** PixelCopy captures exactly the decoded frame on screen, including
+hardware-decoded output, without changing the RTSP pipeline. MediaStore keeps
+the file visible in the gallery without broad storage permission on modern
+Android. A snapshot is a local phone feature and never asks the glasses to
+capture or store anything.
+
+## D-018 – Persist theme choice, default to Material You
+
+**Decision:** Store `themeMode` (system/light/dark) and `dynamicColor` in
+DataStore. Dynamic colour defaults on where Android 12+ provides a wallpaper
+palette; the app falls back to a fixed teal scheme elsewhere.
+
+**Why:** The stock app is light-only. A dark theme is expected at night, and
+Material You makes the replacement feel native without requiring a theme engine.
+Persisting both values avoids resetting a deliberate choice on every launch.
+
+## D-019 – Treat endpoint responses as status first, URL second
+
+**Decision:** `0xE7` and `0xE8` requests may return an integer status or an
+inline URL. The app checks for a plausible URL first, then interprets the
+remaining payload as a little-endian status, then waits for the matching
+notification. `0xF2` is decoded as six raw MAC bytes, with an ASCII fallback.
+
+**Why:** The stock code treats `0xE6`/`0xE7`/`0xE8` responses as status integers
+and receives the real endpoints as notifications. Some firmware revisions embed
+the URL in the response. Handling both shapes avoids a false failure without
+inventing an endpoint. A nonzero `0xE8` status is surfaced as a protocol error;
+it is never retried automatically because a second start can leave the camera in
+an unknown state.
+

@@ -28,9 +28,11 @@ Before any Wi-Fi transfer the stock app sends command `0xE6` with a TLV payload:
   two values differently, so Better Glasses only relies on `2`.
 - For P2P the SSID is `AiGlassDb_<0000..9999>`, the password is empty, the
   channel is `0` (auto), and the device is told to start P2P.
-- The command is fire-and-forget from the app's perspective. Success is
-  inferred from a later `0xEC` Wi-Fi info notification and from the P2P
-  framework reporting a connected group.
+- The device replies with a little-endian integer status. `0` means the request
+  was accepted. The stock code then waits for the Wi-Fi Direct state to reach
+  `2` (`WIFI_P2P_STATE_ENABLED` / "opened") before continuing. A later `0xEC`
+  Wi-Fi info notification and the P2P framework's group state are still used as
+  the definitive signal that the link is usable.
 
 The mode values are part of the public enum exposed by `ABMateManager`
 (`WifiMode`). The app must not treat the P2P SSID as a normal Wi-Fi network: it
@@ -77,10 +79,19 @@ on API 32 and below, otherwise `discoverPeers` silently returns an empty list.
 
 | Opcode | Payload | Meaning |
 | --- | --- | --- |
-| `0xE7` | UTF-8 string, notification | HTTP base URL for the media server |
-| `0xE8` | UTF-8 string, notification | Complete RTSP URL for the live stream |
+| `0xE7` | empty request; URL as notification | Starts the HTTP file server and delivers its base URL |
+| `0xE8` | 3 quality bytes in request; URL or status in response | Starts RTSP and delivers the stream URL |
 | `0xEC` | TLV/struct, request + notification | Wi-Fi state (mode, SSID, address) |
-| `0xF2` | MAC string, notification | Wi-Fi Direct device address |
+| `0xF2` | raw 6-byte MAC, notification | Wi-Fi Direct device address |
+
+`0xE7` is the stock `GlassFileManageRequest`: an empty request. Its direct
+response is a little-endian integer status; `0` means the server request was
+accepted. The URL arrives separately as a UTF-8 notification. `0xE8` follows the
+same pattern: the response carries either an inline URL or an integer status,
+and a nonzero little-endian status means the camera refused to start.
+
+`0xF2` carries the peer address as **six raw bytes**, not ASCII. The app also
+accepts an ASCII `AA:BB:CC:DD:EE:FF` string for firmware variants that format it.
 
 `0xE7` and `0xE8` are delivered **after** the Wi-Fi link is up. The stock app
 waits for them with a timeout; the exact timeout is not exposed as a constant,
