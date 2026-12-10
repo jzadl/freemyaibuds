@@ -31,8 +31,8 @@ class FrameCodecTest {
         val second = encoded.frames[1]
         assertEquals(0x10, first[3].toInt() and 0xFF)
         assertEquals(0x11, second[3].toInt() and 0xFF)
-        assertEquals(20, first[4].toInt())
-        assertEquals(5, second[4].toInt())
+        assertEquals(15, first[4].toInt())
+        assertEquals(10, second[4].toInt())
         assertEquals(0, first[0].toInt())
         assertEquals(1, second[0].toInt())
         assertEquals(2, encoded.nextSequence)
@@ -51,7 +51,7 @@ class FrameCodecTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun `payloads larger than sixteen frames are rejected`() {
-        FrameCodec.encode(0x01, ByteArray(20 * 17), startSequence = 0)
+        FrameCodec.encode(0x01, ByteArray(FrameCodec.DEFAULT_FRAGMENT_SIZE * 17), startSequence = 0)
     }
 
     @Test

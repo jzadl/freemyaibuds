@@ -258,3 +258,46 @@ hex, assembled frames) into the diagnostics export for the next session.
 
 Prevention: Hardware bring-up builds must ship transport-level logging
 from the start; do not debug a silent radio link from UI messages alone.
+
+### 2026-12-09 – Root cause of the silent glasses: fragment size + info-request encoding
+
+Symptom: After the transport-logging build, the diagnostics export showed
+GATT connected, `fdb3` discovered (ff17 props=12 = WRITE|WRITE_NO_RESPONSE,
+ff18 props=18 = READ|NOTIFY), notifications enabled, MTU negotiated to 512,
+every frame write callback status=0 — and **zero notifications** across
+`0x27` (×5) and `0xE6` (×2) attempts, all timing out.
+
+Evidence: Exported transport log `better-glasses-20261209-194321.txt`
+(phone OPPO CPH3669, Android 16). Re-reading the stock smali in
+`re-work/apktool-full` then showed: `RequestHandler` default constructor =
+`new RequestSplitter(0xF)` (15-byte payload fragments, 20-byte packets);
+`DeviceInfoRequest.requireInfo(k)` appends `[k, 0x00]`; and
+`GlassWifiConfigRequest.getPayload()` matches our `0xE6` TLV exactly.
+
+1. Why did the glasses never answer? They conclusively received
+   ACKed writes but produced no notifications at all.
+2. Why would valid-looking frames be dropped? Our frames were 25 bytes
+   (20-byte payload + 5 header); the stock initial packet size is 20
+   bytes total, so the firmware's receive path can reject larger writes.
+3. Why did `0x27` specifically also fail? Our payload was the bare
+   35-key list; stock sends 70 bytes of `[key, 0x00]` pairs, which the
+   firmware parses as TLV — our bytes decoded as garbage keys/lengths.
+4. Why did Phase 1 document 20-byte payloads and a bare key list? The
+   `DEFAULT_PAYLOAD_SIZE = 0x14` constant was read as the payload size
+   (it is the total packet size, 15+5), and `requireInfo`'s trailing
+   `0x00` write was missed.
+5. Why did Wi-Fi Direct fail too? Downstream: `0xE6` (correctly encoded)
+   was also fragmented at 25 bytes/frame and dropped the same way.
+
+Root cause: two Phase-1 misreads — fragment payload size 20 instead of
+15, and device-info request keys sent bare instead of as `[key, 0x00]`
+pairs. The glasses silently drop malformed/oversized frames.
+
+Fix: `FrameCodec.DEFAULT_FRAGMENT_SIZE` 20 → 15; `GLASS_INFO_KEYS`
+encoded as key/zero pairs; also corrected `onMtuChanged` parameter
+names to the platform order `(mtu, status)` (the hardware log's
+"status=512 mtu=0" exposed the swap). Text-push cap becomes 240 bytes.
+
+Prevention: Fragment-size and request-encoding constants must be
+verified against the constructor/append code paths, not adjacent
+constants; hardware diagnostics exports are now part of bring-up.

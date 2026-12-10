@@ -225,3 +225,23 @@ removes that friction and gives every build a tamper-evident hash.
 Anonymous BuzzHeavier uploads expire after a few days, so the GitHub
 artifact remains the permanent copy and the mirror is a convenience.
 
+
+## D-022 – Stock fragment size (15) and device-info request encoding
+
+**Decision:** Fragment payloads at 15 bytes (20-byte total frames) always,
+and encode the `0x27` request as `[key, 0x00]` pairs (70 bytes). This
+supersedes the 320-byte text-push cap in D-020 — the cap is now
+16 × 15 = 240 bytes.
+
+**Why:** Hardware diagnostics (2026-12-09, OPPO CPH3669 / Android 16)
+showed every GATT write ACKed with status 0 and **zero notifications**
+back, for both `0x27` and the (correctly encoded) `0xE6`. Re-reading the
+stock smali corrected two Phase-1 errors: `RequestHandler()` constructs
+`RequestSplitter(0xF)` (15-byte payloads; the `0x14` constant is the
+20-byte *packet* size), enlarging fragments only after the device
+reports its max packet size via info key `0xFF`; and `requireInfo()`
+appends `[key, 0x00]` per key, so our bare 35-byte key list was parsed
+by the firmware as garbage TLV. Either defect alone can make the
+firmware silently drop the message; both are fixed to match stock.
+Adopting the device-reported packet size is deferred — 15-byte
+fragments work at any reported size.

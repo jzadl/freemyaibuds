@@ -441,10 +441,11 @@ class AbMateTransport(
             }
         }
 
-        override fun onMtuChanged(gatt: BluetoothGatt, status: Int, mtu: Int) {
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             // Tolerated either way (stock tolerates a refused MTU), but
             // connect() waits for this callback before the first write.
-            log("onMtuChanged status=$status mtu=$mtu")
+            // Platform order is (mtu, status) — hardware log confirms.
+            log("onMtuChanged mtu=$mtu status=$status")
             mtuWaiter?.let { if (!it.isCompleted) it.complete(mtu) }
         }
     }

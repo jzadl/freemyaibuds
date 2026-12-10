@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (first hardware session: GATT + fdb3 discovery + notifications confirmed working on the physical glasses; BLE request/response round-trip (`0x27`) times out and Wi-Fi flows are blocked downstream of it — transport logging added, root cause pending wire evidence; see `docs/debug-log.md`)
+Last updated: 2026-12-09 (hardware diagnostics proved writes ACKed but zero notifications back; root causes found in stock smali — stock fragments are 15-byte payloads, not 20, and the `0x27` request is `[key, 0x00]` pairs, not a bare key list; both fixed in `6c1eca8` follow-up, retest pending on device)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is

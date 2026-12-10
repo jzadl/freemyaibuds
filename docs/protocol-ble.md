@@ -51,11 +51,16 @@ in debug logs.
 
 ### Fragmentation
 
-`RequestSplitter` defaults to a 20-byte payload per frame, so a logical message
-is split into `ceil(payloadSize / 20)` frames. The first frame carries the
+`RequestSplitter` in the stock `RequestHandler` default constructor is
+`RequestSplitter(15)`: a 15-byte payload per frame (20-byte total packets),
+split into `ceil(payloadSize / 15)` frames. The first frame carries the
 header `frag = (total-1) << 4 | 0`, the next `... | 1`, and so on. There is no
 checksum, encryption, or length prefix across the logical message; reassembly is
-driven entirely by `command + type + total/index`.
+driven entirely by `command + type + total/index`. (Hardware-confirmed
+2026-12-09: 25-byte frames from a 20-byte payload size were ACKed at ATT
+level but silently dropped by the glasses — zero notifications came back.
+The stock app only enlarges fragments after the device reports its max
+packet size via device-info key `0xFF`.)
 
 An empty payload still produces a 5-byte frame with `frag = 0` and `length = 0`.
 
@@ -205,7 +210,7 @@ reported by the device. Writing volume uses config key `0x8E` for glasses.
 | `F6` | Glass work state | struct | request |
 | `F7` | Set glass config | TLV | request |
 | `F8` | Glass word / text | TLV/string | request |
-| `FA` | Push text | UTF-8 string, max 320 bytes | request, no documented response |
+| `FA` | Push text | UTF-8 string, max 240 bytes | request, no documented response |
 | `FB` | Glass control | command | request |
 | `FC` | Debug | command | request |
 
@@ -215,12 +220,17 @@ when it appears inside a `0xF7` payload, not a command.
 
 ## Device info request (`0x27`)
 
-`DeviceInfoRequest(1)` requests the "glass info" key set:
+`DeviceInfoRequest(1)` requests the "glass info" key set. Stock
+`requireInfo(key)` appends `[key, 0x00]` per key, so the wire payload is
+key/zero pairs (70 bytes for the 35 keys), **not** the bare key list
+(hardware-confirmed 2026-12-09: the bare list drew no response):
 
 ```
 01 02 05 06 09 0A 0D 0E 16 1C FE 26 80 81 84 85 86 8B 8D 8E 89 8F
 82 83 96 98 9B 9A 93 9F 9C 8A A3 A5 FE
 ```
+
+encoded on the wire as `01 00 02 00 05 00 …`.
 
 `DeviceInfoRequest(0)` requests the earbud key set:
 
@@ -287,8 +297,8 @@ confirm. `0x8B` is never written: it is the vendor authorization state.
 ### Text push (`0xFA`)
 
 Payload is the message as a bare UTF-8 string (no TLV, no terminator added).
-The frame codec fragments at 20 bytes per frame and allows at most 16
-fragments, so the largest sendable payload is 320 bytes; longer text is
+The frame codec fragments at 15 bytes per frame and allows at most 16
+fragments, so the largest sendable payload is 240 bytes; longer text is
 rejected before any write. No response shape is documented in the stock
 mapping, so the app treats the command as fire-and-forget: a completed GATT
 write is success, a failed write is the error. Untested on hardware.

@@ -10,7 +10,16 @@ package io.github.jzadl.betterglasses.data.protocol
  */
 object FrameCodec {
     const val HEADER_SIZE = 5
-    const val DEFAULT_FRAGMENT_SIZE = 20
+
+    /**
+     * Payload bytes per frame. Stock `RequestHandler`'s default constructor
+     * uses `RequestSplitter(15)` — 20-byte total packets — and only enlarges
+     * fragments after the device reports its max packet size (info key
+     * `0xFF`). Sending 20-byte payload fragments (25-byte frames) was
+     * confirmed on hardware to be silently dropped by the glasses
+     * (2026-12-09 diagnostics: writes ACKed, zero notifications back).
+     */
+    const val DEFAULT_FRAGMENT_SIZE = 15
 
     data class Encoded(
         val frames: List<ByteArray>,

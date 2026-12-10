@@ -104,9 +104,21 @@ class PayloadsTest {
         val exactlyMax = "a".repeat(Payloads.MAX_PUSH_TEXT_BYTES)
         assertEquals(Payloads.MAX_PUSH_TEXT_BYTES, Payloads.pushText(exactlyMax)?.size)
         assertNull(Payloads.pushText(exactlyMax + "a"))
-        // 161 two-byte characters are 322 UTF-8 bytes despite the short length.
-        assertNull(Payloads.pushText("é".repeat(161)))
-        assertEquals(320, Payloads.pushText("é".repeat(160))?.size)
+        // (MAX/2) two-byte characters exactly fill the byte budget.
+        val pairs = Payloads.MAX_PUSH_TEXT_BYTES / 2
+        assertEquals(Payloads.MAX_PUSH_TEXT_BYTES, Payloads.pushText("é".repeat(pairs))?.size)
+        assertNull(Payloads.pushText("é".repeat(pairs + 1)))
+    }
+
+    @Test
+    fun `glass info request encodes key zero pairs`() {
+        val payload = Payloads.GLASS_INFO_KEYS
+        assertEquals(70, payload.size)
+        assertArrayEquals(byteArrayOf(0x01, 0x00, 0x02, 0x00), payload.copyOfRange(0, 4))
+        assertTrue(payload.sliceArray(payload.indices step 2).contentEquals(
+            byteArrayOf(0x01, 0x02, 0x05, 0x06),
+        ))
+        assertEquals(0, payload.last())
     }
 
     @Test
