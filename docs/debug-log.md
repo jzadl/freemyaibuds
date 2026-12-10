@@ -104,3 +104,32 @@ Fix: Added a workflow step before checkout:
 Prevention: Treat the object format as part of the CI contract. If the
 repository is ever recreated as SHA-1, remove that step; if checkout is replaced
 by a manual clone, verify `git rev-parse --show-object-format` in the log.
+
+### 2026-12-09 – Android SDK setup fails on the legacy `tools` package
+
+Symptom: Run `48448041044` passed checkout (the SHA-256 fix worked) and then
+failed in **Set up Android SDK** with `Warning: Failed to find package 'tools'`
+and `sdkmanager failed with exit code 1`.
+
+Evidence: The action log showed `packages: tools platform-tools` in the step
+inputs, then `sdkmanager tools` printed the warning and exited. The action's
+default package list still includes the retired `tools` package.
+
+1. Why did the step fail? `android-actions/setup-android@v3` runs
+   `sdkmanager tools platform-tools` by default.
+2. Why does that command fail? The `tools` package was removed from the current
+   SDK repository, so `sdkmanager` cannot resolve it.
+3. Why did the workflow rely on the default? The SDK step never passed an
+   explicit `packages:` value.
+4. Why is `tools` unnecessary? Current runners ship `cmdline-tools`, and the
+   build only needs `platform-tools`, the platform, and build-tools.
+5. Why was this not caught locally? There is no local Android SDK, so CI is the
+   only place the setup path runs.
+
+Root cause: the workflow used an obsolete default SDK package list.
+
+Fix: Set `packages: platform-tools` on the setup step; the platform and
+build-tools are still installed by the following explicit `sdkmanager` call.
+
+Prevention: Pin every third-party action's package inputs instead of relying on
+defaults that can drift with the SDK repository.
