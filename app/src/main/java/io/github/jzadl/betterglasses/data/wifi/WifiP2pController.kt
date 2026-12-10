@@ -92,8 +92,13 @@ class WifiP2pController(
                     }
                 },
             ))
-        }.onFailure {
-            _status.update { it.copy(discovering = false, error = AppError.Wifi(it.message ?: "Wi-Fi Direct discovery failed.")) }
+        }.onFailure { failure ->
+            _status.update {
+                it.copy(
+                    discovering = false,
+                    error = AppError.Wifi(failure.message ?: "Wi-Fi Direct discovery failed."),
+                )
+            }
         }
     }
 
@@ -127,8 +132,12 @@ class WifiP2pController(
                     }
                 },
             ))
-        }.onFailure {
-            _status.update { it.copy(error = AppError.Wifi(it.message ?: "Could not join the Wi-Fi group.")) }
+        }.onFailure { failure ->
+            _status.update {
+                it.copy(
+                    error = AppError.Wifi(failure.message ?: "Could not join the Wi-Fi group."),
+                )
+            }
         }
     }
 

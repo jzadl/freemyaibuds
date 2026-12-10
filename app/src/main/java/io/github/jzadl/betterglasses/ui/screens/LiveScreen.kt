@@ -22,7 +22,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ChipDefaults
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -178,7 +178,7 @@ private fun LiveSetup(
                         selected = selected == option,
                         onClick = { selected = option },
                         label = { Text(option.label) },
-                        colors = ChipDefaults.filterChipColors(
+                        colors = FilterChipDefaults.filterChipColors(
                             labelColor = Color.White,
                             selectedLabelColor = Color.Black,
                             selectedContainerColor = Color.White,

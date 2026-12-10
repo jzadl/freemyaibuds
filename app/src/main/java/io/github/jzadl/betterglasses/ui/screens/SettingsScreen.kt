@@ -109,7 +109,7 @@ fun SettingsScreen(
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                         "Use the wallpaper palette on Android 12 and newer."
                                     } else {
-                                        "Requires Android 12 or newer. The built-in teal palette is used.",
+                                        "Requires Android 12 or newer. The built-in teal palette is used."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

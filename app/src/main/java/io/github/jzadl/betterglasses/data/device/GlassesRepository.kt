@@ -410,6 +410,7 @@ class GlassesRepository(
 
     private companion object {
         const val LIVE_URL_TIMEOUT_MS = 15_000L
+        const val MEDIA_BASE_TIMEOUT_MS = 20_000L
         val MAC_PATTERN = Regex("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
     }
 }

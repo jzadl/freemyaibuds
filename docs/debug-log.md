@@ -133,3 +133,47 @@ build-tools are still installed by the following explicit `sdkmanager` call.
 
 Prevention: Pin every third-party action's package inputs instead of relying on
 defaults that can drift with the SDK repository.
+
+### 2026-12-09 – First Kotlin compile failed on 4 static errors
+
+Symptom: Run `48448720745` passed checkout and Android SDK setup, then failed
+in `:app:compileDebugKotlin` with four compiler errors:
+- `GlassesRepository.kt:289`: `Unresolved reference 'MEDIA_BASE_TIMEOUT_MS'`
+- `WifiP2pController.kt:96,131`: `Unresolved reference 'message'`
+- `LiveScreen.kt:25,181`: `Unresolved reference 'ChipDefaults'`
+- `SettingsScreen.kt:112`: `Syntax error: Unexpected tokens`
+
+Evidence: `gh run view 48448720745 --log-failed` showed those exact compiler
+lines before `:app:compileDebugKotlin FAILED`.
+1. `GlassesRepository.kt` referenced `MEDIA_BASE_TIMEOUT_MS` without defining it
+   in `companion object`.
+2. `WifiP2pController.kt` used `.onFailure { _status.update { ... it.message ... } }`,
+   where the inner `it` (`P2pStatus`) shadowed the outer `it` (`Throwable`).
+3. `LiveScreen.kt` imported `ChipDefaults` instead of Material 3's
+   `FilterChipDefaults`.
+4. `SettingsScreen.kt:112` had a trailing comma inside an `else { "...", }`
+   expression block.
+
+1. Why did these reach CI? Because no local Android SDK or Kotlin compiler is
+   installed on the workstation.
+2. Why was `MEDIA_BASE_TIMEOUT_MS` missing? A named constant was added at the
+   call site to match `LIVE_URL_TIMEOUT_MS` without adding the companion val.
+3. Why did `it.message` fail? Implicit `it` parameters were nested across
+   `.onFailure { ... _status.update { ... } }`.
+4. Why did `ChipDefaults` and the trailing comma slip in? `ChipDefaults` was
+   confused with `FilterChipDefaults`, and the comma was left over while
+   editing an argument list around an `if/else` expression.
+5. Why were they only caught after fixing checkout and SDK setup? Earlier CI
+   runs aborted before reaching `:app:compileDebugKotlin`.
+
+Root cause: four small Kotlin/Material 3 mistakes introduced without local
+compilation.
+
+Fix:
+- Defined `MEDIA_BASE_TIMEOUT_MS = 20_000L` in `GlassesRepository.kt`.
+- Named the outer lambda parameter `failure` in `WifiP2pController.kt`.
+- Replaced `ChipDefaults` with `FilterChipDefaults` in `LiveScreen.kt`.
+- Removed the trailing comma inside the `else` block in `SettingsScreen.kt`.
+
+Prevention: Avoid nesting implicit `it` lambdas, verify Material 3 API names,
+and check `if/else` blocks for stray trailing commas before pushing.
