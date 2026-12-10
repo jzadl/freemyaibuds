@@ -17,6 +17,7 @@ import android.media.AudioManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.jzadl.betterglasses.core.AppError
+import io.github.jzadl.betterglasses.data.ble.TransportSpec
 import io.github.jzadl.betterglasses.core.AppResult
 import io.github.jzadl.betterglasses.domain.AudioOutput
 import io.github.jzadl.betterglasses.domain.BondedDevice
@@ -261,10 +262,7 @@ class ClassicBluetoothRepository(
     }
 
     private fun isGlassesName(name: String): Boolean =
-        name.contains("glass", ignoreCase = true) ||
-            name.contains("aibuds", ignoreCase = true) ||
-            name.contains("ai buds", ignoreCase = true) ||
-            name.contains("abmate", ignoreCase = true)
+        TransportSpec.isLikelyGlassesName(name)
 
     private fun requestProxies() {
         if (proxyRequested) return

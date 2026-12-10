@@ -81,6 +81,18 @@ After each, disconnect/reconnect and confirm the value persisted.
 
 ## Reporting results
 
+### Troubleshooting: "connected in system Bluetooth, not connected in app"
+
+System pairing/connection (classic audio or an OS-level BLE connect) does
+**not** set the app's control-link state. The glasses are *Ready* only
+after tapping **Connect** on their scan row, or **Connect glasses** on
+their row under *Paired Bluetooth devices*. Note the physical AiBuds
+hardware advertises as **"Ray-Ban Meta"** (confirmed 2026-12-09) — that
+name is a first-class glasses hint in the app, not a sign of actual
+Ray-Ban Meta hardware. If Connect fails with "did not expose the fdb3
+control service", capture that exact message: it means the GATT service
+discovery did not find the Bluetrum service this app targets.
+
 For every step: pass/fail, phone model + Android version, exact error
 text, and (for failures) the exported diagnostics file. Failed steps
 become `docs/status.md` updates and, for build/runtime root causes,

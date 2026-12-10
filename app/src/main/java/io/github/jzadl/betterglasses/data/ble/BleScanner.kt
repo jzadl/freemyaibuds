@@ -34,12 +34,14 @@ class BleScanner(
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
             val address = device.address ?: return
-            val name = runCatching { device.name }.getOrNull()
+            // device.name is often null for a not-yet-bonded scan result;
+            // the advertised name is in the scan record. (Confirmed: these
+            // glasses advertise as "Ray-Ban Meta".)
+            val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
+                ?: runCatching { device.name }.getOrNull()
             val services = result.scanRecord?.serviceUuids?.mapNotNull { it.uuid.toString() }.orEmpty()
             val likely = services.any { it.contains(TransportSpec.SERVICE_UUID_PREFIX) } ||
-                name?.contains("glass", ignoreCase = true) == true ||
-                name?.contains("aibuds", ignoreCase = true) == true ||
-                name?.contains("ai glass", ignoreCase = true) == true
+                TransportSpec.isLikelyGlassesName(name)
             val bonded = runCatching { device.bondState == android.bluetooth.BluetoothDevice.BOND_BONDED }
                 .getOrDefault(false)
             val entry = DiscoveredDevice(

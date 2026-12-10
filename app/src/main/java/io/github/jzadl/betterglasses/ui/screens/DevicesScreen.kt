@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.jzadl.betterglasses.domain.BondedDevice
 import io.github.jzadl.betterglasses.domain.DiscoveredDevice
 import io.github.jzadl.betterglasses.domain.PairingState
 import io.github.jzadl.betterglasses.ui.MainUiState
@@ -58,6 +59,7 @@ fun DevicesScreen(
     onStartScan: () -> Unit,
     onStopScan: () -> Unit,
     onConnect: (DiscoveredDevice) -> Unit,
+    onConnectBonded: (BondedDevice) -> Unit,
     onPair: (String) -> Unit,
     onCancelPairing: () -> Unit,
     onClearPairing: () -> Unit,
@@ -224,6 +226,15 @@ fun DevicesScreen(
                                         if (device.hfpConnected) "Calls connected" else "Calls idle",
                                         if (device.hfpConnected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
                                     )
+                                }
+                                // A system pairing alone never connects the
+                                // control link; offer the GATT connect here
+                                // too, not only on scan results.
+                                if (device.isGlassesCandidate) {
+                                    Spacer(Modifier.height(6.dp))
+                                    FilledTonalButton(onClick = { onConnectBonded(device) }) {
+                                        Text("Connect glasses")
+                                    }
                                 }
                             }
                         }

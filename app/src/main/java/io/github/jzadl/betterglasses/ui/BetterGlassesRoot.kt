@@ -147,6 +147,7 @@ fun BetterGlassesRoot(
                     onStartScan = viewModel::startScan,
                     onStopScan = viewModel::stopScan,
                     onConnect = { device -> viewModel.connect(device.address, device.name) },
+                    onConnectBonded = { device -> viewModel.connect(device.address, device.name) },
                     onPair = viewModel::pair,
                     onCancelPairing = viewModel::cancelPairing,
                     onClearPairing = viewModel::clearPairingState,
