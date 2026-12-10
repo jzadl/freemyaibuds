@@ -207,3 +207,21 @@ the frame codec's hard limit (16 fragments × 20 bytes); `FrameCodec.encode`
 throws past it, so validation must happen in `Payloads.pushText`, which is
 unit-tested including multi-byte characters.
 
+
+## D-021 – CI posts build results to Telegram automatically
+
+**Decision:** The `Notify Telegram` step in `.github/workflows/build.yml`
+runs on every build (`always()`, `continue-on-error`): it mirrors the APK
+anonymously to BuzzHeavier, computes its SHA-256, and sends the document
+to Telegram with the standard caption (status, duration, branch, hashes,
+artifact, commit, run/download links) and a **Mirror with Buzzheavier**
+inline button when mirroring succeeds. Credentials live in the
+`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` repository secrets; the step
+skips itself when they are unset and never fails the build.
+
+**Why:** Installing test builds on the phone was a manual download/
+unzip/copy loop. Automating the hand-off (same message shape every time)
+removes that friction and gives every build a tamper-evident hash.
+Anonymous BuzzHeavier uploads expire after a few days, so the GitHub
+artifact remains the permanent copy and the mirror is a convenience.
+

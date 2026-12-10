@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Record build start
+        run: echo "BUILD_START=$(date +%s)" >> "$GITHUB_ENV"
+
       # This repository uses the SHA-256 object format. actions/checkout runs
       # `git init` internally, so the runner must be told the matching format
       # before checkout creates the workspace repository.
@@ -87,3 +90,128 @@ jobs:
           files: app/build/outputs/apk/release/app-release.apk
           generate_release_notes: true
           fail_on_unmatched_files: true
+
+      # Sends the build result to Telegram with the APK attached, its
+      # SHA-256, and a BuzzHeavier mirror button. Runs automatically on
+      # every build; needs the TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
+      # repository secrets. A failure here never fails the build.
+      - name: Notify Telegram
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.triggering_actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "Telegram secrets not set; skipping notification."
+            exit 0
+          fi
+          if [ "$IS_TAG" = "true" ]; then
+            APK_PATH="app/build/outputs/apk/release/app-release.apk"
+            ARTIFACT_NAME="better-glasses-release"
+            APK_KIND="release"
+            RELEASE_TAG="$REF_NAME"
+          else
+            APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+            ARTIFACT_NAME="better-glasses-debug"
+            APK_KIND="debug"
+            RELEASE_TAG="none"
+          fi
+          ELAPSED=$(( $(date +%s) - ${BUILD_START:-$(date +%s)} ))
+          DURATION="$((ELAPSED / 60))m $((ELAPSED % 60))s"
+          COMMIT_MSG=$(git log -1 --pretty=%s || echo "unknown")
+
+          MIRROR_URL=""
+          BUTTONS='[]'
+          if [ -f "$APK_PATH" ]; then
+            STATUS_ICON="✅"
+            BUILD_WORD="succeeded"
+            FULL_SHA=$(sha256sum "$APK_PATH" | awk '{print $1}')
+            SHORT_SHA=$(printf '%s' "$FULL_SHA" | cut -c1-8)
+            APK_SIZE=$(stat -c %s "$APK_PATH")
+            echo "APK $APK_PATH ($APK_SIZE bytes) sha256=$FULL_SHA"
+
+            # Anonymous BuzzHeavier mirror (expires after a few days; the
+            # GitHub artifact is the permanent copy). Non-fatal on failure.
+            MIRROR_JSON=$(curl -s --max-time 600 -T "$APK_PATH" \
+              "https://w.buzzheavier.com/$(basename "$APK_PATH")" || true)
+            MIRROR_ID=$(printf '%s' "$MIRROR_JSON" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("data",{}).get("id",""))' 2>/dev/null || true)
+            if [ -n "$MIRROR_ID" ]; then
+              MIRROR_URL="https://buzzheavier.com/$MIRROR_ID"
+              BUTTONS="[[{\"text\":\"Mirror with Buzzheavier\",\"url\":\"$MIRROR_URL\"}]]"
+              echo "Mirrored to $MIRROR_URL"
+            else
+              echo "BuzzHeavier mirror failed: ${MIRROR_JSON:-no response}"
+            fi
+
+            ARTIFACT_ID=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+              -q ".artifacts[] | select(.name == \"$ARTIFACT_NAME\") | .id" 2>/dev/null | head -n1 || true)
+            if [ -n "$ARTIFACT_ID" ]; then
+              DOWNLOAD_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts/$ARTIFACT_ID"
+            else
+              DOWNLOAD_URL="$RUN_URL"
+            fi
+
+            cat > caption.txt <<EOF
+          $STATUS_ICON BetterAIBuds
+
+          Build $BUILD_WORD in $DURATION
+          Branch: $REF_NAME
+
+          APK: $(basename "$APK_PATH") ($APK_KIND)
+          SHA256 (Short): $SHORT_SHA
+          SHA256 (FULL): $FULL_SHA
+
+          Release tag: $RELEASE_TAG
+          Artifact: $ARTIFACT_NAME
+
+          Repo commit: $REPO_SHA
+          Commit message: $COMMIT_MSG
+          Triggered by: $ACTOR (push)
+
+          🔗 View on github: $RUN_URL
+          ⬇️ Direct download: $DOWNLOAD_URL
+          Made by: YeezusBuilds
+          EOF
+
+            curl -s --max-time 900 \
+              -F "chat_id=$TELEGRAM_CHAT_ID" \
+              -F "document=@$APK_PATH" \
+              -F "caption=$(cat caption.txt)" \
+              -F "reply_markup={\"inline_keyboard\":$BUTTONS}" \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+              | python3 -c 'import sys,json; d=json.load(sys.stdin); print("telegram ok:", d.get("ok"), "message_id:", d.get("result",{}).get("message_id"))'
+          else
+            STATUS_ICON="❌"
+            BUILD_WORD="failed"
+            cat > caption.txt <<EOF
+          $STATUS_ICON BetterAIBuds
+
+          Build $BUILD_WORD in $DURATION
+          Branch: $REF_NAME
+
+          APK: none ($APK_KIND build did not produce an APK)
+
+          Release tag: $RELEASE_TAG
+          Artifact: $ARTIFACT_NAME
+
+          Repo commit: $REPO_SHA
+          Commit message: $COMMIT_MSG
+          Triggered by: $ACTOR (push)
+
+          🔗 View on github: $RUN_URL
+          Made by: YeezusBuilds
+          EOF
+            curl -s --max-time 60 \
+              -F "chat_id=$TELEGRAM_CHAT_ID" \
+              -F "text=$(cat caption.txt)" \
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              | python3 -c 'import sys,json; d=json.load(sys.stdin); print("telegram ok:", d.get("ok"), "message_id:", d.get("result",{}).get("message_id"))'
+          fi
