@@ -96,7 +96,7 @@ fun HomeScreen(
 
             when (val connection = state.connection) {
                 is ConnectionState.Ready -> {
-                    item { ConnectedCard(connection, state.snapshot, onRefresh) }
+                    item { ConnectedCard(connection, state.snapshot, state.commandBusy, onRefresh) }
                     item { QuickActions(state, onOpenLive, onOpenMedia, onTakePhoto, onToggleRecording) }
                     item { LiveStatusCard(state.live, onOpenLive) }
                 }
@@ -145,6 +145,7 @@ fun HomeScreen(
 private fun ConnectedCard(
     connection: ConnectionState.Ready,
     snapshot: DeviceSnapshot,
+    busy: Boolean,
     onRefresh: () -> Unit,
 ) {
     Card {
@@ -165,8 +166,12 @@ private fun ConnectedCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh device details")
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                } else {
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh device details")
+                    }
                 }
             }
             Row(

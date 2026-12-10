@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
@@ -68,9 +69,7 @@ fun GlassesScreen(
     onGrantPermissions: () -> Unit,
     onConnectLast: () -> Unit,
     onOpenDevices: () -> Unit,
-    onSetBrightness: (Int) -> Unit,
     onSetVolume: (Int) -> Unit,
-    onSetScreenOn: (Boolean) -> Unit,
     onSetResolution: (Int) -> Unit,
     onSetVideoLimit: (Int) -> Unit,
     onSetAudioLimit: (Int) -> Unit,
@@ -87,8 +86,16 @@ fun GlassesScreen(
                 title = { Text("Glasses") },
                 actions = {
                     if (state.connection is ConnectionState.Ready) {
-                        IconButton(onClick = onRefresh) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
+                        if (state.commandBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(end = 16.dp)
+                                    .size(20.dp),
+                            )
+                        } else {
+                            IconButton(onClick = onRefresh) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
+                            }
                         }
                     }
                 },
@@ -130,26 +137,27 @@ fun GlassesScreen(
                 val ready = state.connection as ConnectionState.Ready
                 item { DeviceInfoCard(state.snapshot, ready) }
                 item {
-                    DisplayControls(
-                        snapshot = state.snapshot,
-                        onSetBrightness = onSetBrightness,
-                        onSetScreenOn = onSetScreenOn,
-                        onSetResolution = onSetResolution,
-                        onConfirm = { pendingWrite = it },
-                    )
-                }
-                item {
                     VolumeControls(
                         snapshot = state.snapshot,
+                        busy = state.commandBusy,
                         onSetVolume = onSetVolume,
                         onConfirm = { pendingWrite = it },
                     )
                 }
-                item { RecordingControls(state, onTakePhoto, onToggleRecording) }
+                item {
+                    RecordingControls(
+                        state = state,
+                        onTakePhoto = onTakePhoto,
+                        onToggleRecording = onToggleRecording,
+                        onSetResolution = onSetResolution,
+                        onConfirm = { pendingWrite = it },
+                    )
+                }
                 item { TextPushControls(state, onPushText) }
                 item {
                     LimitsControls(
                         snapshot = state.snapshot,
+                        busy = state.commandBusy,
                         onSetVideoLimit = onSetVideoLimit,
                         onSetAudioLimit = onSetAudioLimit,
                         onConfirm = { pendingWrite = it },
@@ -162,7 +170,7 @@ fun GlassesScreen(
                         ),
                     ) {
                         Text(
-                            "Brightness, volume, screen state, resolution, and recording limits are stored on the glasses. Each change asks for confirmation before it is written.",
+                            "Volume, capture resolution, and recording limits are stored on the glasses. Each change asks for confirmation before it is written.",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -230,97 +238,9 @@ private fun DeviceInfoCard(
 }
 
 @Composable
-private fun DisplayControls(
-    snapshot: DeviceSnapshot,
-    onSetBrightness: (Int) -> Unit,
-    onSetScreenOn: (Boolean) -> Unit,
-    onSetResolution: (Int) -> Unit,
-    onConfirm: (PendingWrite) -> Unit,
-) {
-    var brightness by remember(snapshot.brightness) {
-        mutableFloatStateOf((snapshot.brightness ?: 50).toFloat())
-    }
-    val currentBrightness = brightness.roundToInt()
-    val changed = snapshot.brightness == null || currentBrightness != snapshot.brightness
-
-    Card {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Display", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Brightness", style = MaterialTheme.typography.bodyMedium)
-                Text("$currentBrightness%", style = MaterialTheme.typography.bodyMedium)
-            }
-            Slider(
-                value = brightness,
-                onValueChange = { brightness = it },
-                valueRange = 0f..100f,
-                steps = 99,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
-                    enabled = changed,
-                    onClick = {
-                        onConfirm(
-                            PendingWrite(
-                                title = "Apply brightness?",
-                                body = "The glasses will store $currentBrightness%. This setting persists after you disconnect.",
-                                action = { onSetBrightness(currentBrightness) },
-                            ),
-                        )
-                    },
-                ) { Text("Apply") }
-                TextButton(
-                    onClick = { brightness = (snapshot.brightness ?: 50).toFloat() },
-                    enabled = changed,
-                ) { Text("Reset") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Display on", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Turns the glasses display on or off.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = snapshot.screenOn ?: true,
-                    onCheckedChange = { enabled ->
-                        onConfirm(
-                            PendingWrite(
-                                title = if (enabled) "Turn display on?" else "Turn display off?",
-                                body = "This writes the screen state to the glasses.",
-                                action = { onSetScreenOn(enabled) },
-                            ),
-                        )
-                    },
-                )
-            }
-            SectionTitle("Resolution")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0, 1, 2).forEach { mode ->
-                    FilterChip(
-                        selected = snapshot.resolution == mode,
-                        onClick = {
-                            onConfirm(
-                                PendingWrite(
-                                    title = "Apply resolution?",
-                                    body = "Set the capture resolution to ${DeviceText.resolutionLabel(mode)}?",
-                                    action = { onSetResolution(mode) },
-                                ),
-                            )
-                        },
-                        label = { Text(DeviceText.resolutionLabel(mode)) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun VolumeControls(
     snapshot: DeviceSnapshot,
+    busy: Boolean,
     onSetVolume: (Int) -> Unit,
     onConfirm: (PendingWrite) -> Unit,
 ) {
@@ -345,7 +265,7 @@ private fun VolumeControls(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    enabled = changed,
+                    enabled = changed && !busy,
                     onClick = {
                         onConfirm(
                             PendingWrite(
@@ -355,7 +275,7 @@ private fun VolumeControls(
                             ),
                         )
                     },
-                ) { Text("Apply") }
+                ) { Text(if (busy) "Applying…" else "Apply") }
                 TextButton(
                     onClick = { volume = (snapshot.volume?.media ?: 50).toFloat() },
                     enabled = changed,
@@ -370,6 +290,8 @@ private fun RecordingControls(
     state: MainUiState,
     onTakePhoto: () -> Unit,
     onToggleRecording: () -> Unit,
+    onSetResolution: (Int) -> Unit,
+    onConfirm: (PendingWrite) -> Unit,
 ) {
     Card {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -407,6 +329,25 @@ private fun RecordingControls(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SectionTitle("Capture resolution")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 1, 2).forEach { mode ->
+                    FilterChip(
+                        selected = state.snapshot.resolution == mode,
+                        enabled = !state.commandBusy,
+                        onClick = {
+                            onConfirm(
+                                PendingWrite(
+                                    title = "Apply capture resolution?",
+                                    body = "Set the photo/video capture resolution to ${DeviceText.resolutionLabel(mode)}? This is stored on the glasses.",
+                                    action = { onSetResolution(mode) },
+                                ),
+                            )
+                        },
+                        label = { Text(DeviceText.resolutionLabel(mode)) },
+                    )
+                }
+            }
         }
     }
 }
@@ -478,6 +419,7 @@ private fun TextPushControls(
 @Composable
 private fun LimitsControls(
     snapshot: DeviceSnapshot,
+    busy: Boolean,
     onSetVideoLimit: (Int) -> Unit,
     onSetAudioLimit: (Int) -> Unit,
     onConfirm: (PendingWrite) -> Unit,
@@ -493,6 +435,7 @@ private fun LimitsControls(
                 listOf(1, 5, 10, 30, 60).forEach { minutes ->
                     FilterChip(
                         selected = snapshot.videoLimitMinutes == minutes,
+                        enabled = !busy,
                         onClick = {
                             onConfirm(
                                 PendingWrite(
@@ -511,6 +454,7 @@ private fun LimitsControls(
                 listOf(5, 10, 30, 60, 120).forEach { minutes ->
                     FilterChip(
                         selected = snapshot.audioLimitMinutes == minutes,
+                        enabled = !busy,
                         onClick = {
                             onConfirm(
                                 PendingWrite(

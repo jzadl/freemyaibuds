@@ -80,6 +80,8 @@ data class MainUiState(
     val live: LiveState = LiveState.Idle,
     val media: MediaUiState = MediaUiState(),
     val capture: CaptureUiState = CaptureUiState(),
+    /** True while a settings/audio command is in flight; drives spinners + disabling. */
+    val commandBusy: Boolean = false,
     val textPush: TextPushUiState = TextPushUiState(),
     val nowPlaying: MediaEntry? = null,
 )
@@ -210,9 +212,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     fun refreshInfo() {
         viewModelScope.launch {
-            when (val result = container.glasses.refresh()) {
-                is AppResult.Failure -> notify(result.error.userMessage, isError = true)
-                is AppResult.Success -> Unit
+            _state.update { it.copy(commandBusy = true) }
+            try {
+                when (val result = container.glasses.refresh()) {
+                    is AppResult.Failure -> notify(result.error.userMessage, isError = true)
+                    is AppResult.Success -> Unit
+                }
+            } finally {
+                _state.update { it.copy(commandBusy = false) }
             }
         }
     }
@@ -734,9 +741,14 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun runCommand(successMessage: String, block: suspend () -> AppResult<Unit>) {
         viewModelScope.launch {
-            when (val result = block()) {
-                is AppResult.Success -> notify(successMessage)
-                is AppResult.Failure -> notify(result.error.userMessage, isError = true)
+            _state.update { it.copy(commandBusy = true) }
+            try {
+                when (val result = block()) {
+                    is AppResult.Success -> notify(successMessage)
+                    is AppResult.Failure -> notify(result.error.userMessage, isError = true)
+                }
+            } finally {
+                _state.update { it.copy(commandBusy = false) }
             }
         }
     }

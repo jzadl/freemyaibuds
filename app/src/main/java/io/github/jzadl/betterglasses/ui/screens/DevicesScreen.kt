@@ -232,7 +232,11 @@ fun DevicesScreen(
                                 // too, not only on scan results.
                                 if (device.isGlassesCandidate) {
                                     Spacer(Modifier.height(6.dp))
-                                    FilledTonalButton(onClick = { onConnectBonded(device) }) {
+                                    FilledTonalButton(
+                                        onClick = { onConnectBonded(device) },
+                                        enabled = state.connection !is io.github.jzadl.betterglasses.domain.ConnectionState.Connecting &&
+                                            state.connection !is io.github.jzadl.betterglasses.domain.ConnectionState.Discovering,
+                                    ) {
                                         Text("Connect glasses")
                                     }
                                 }

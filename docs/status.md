@@ -46,10 +46,11 @@ has not been validated against physical glasses.
 | Frame codec and reassembly | Done | pure Kotlin, unit tests cover fragmentation, batching, sequence wrap |
 | Device info / battery / firmware | Untested | command `0x27`, TLV response merged into a snapshot |
 | Volume read/write | Untested | `0x06`; writes use `0x8E` behind a confirmation dialog |
-| Brightness / screen / resolution | Untested | config command `0xF7` TLV, confirmation before every write |
+| Brightness / screen controls | Out of scope | removed from UI: this hardware has no display (user-confirmed 2026-12-09); config keys remain parsed if ever reported |
+| Capture resolution | Untested | config key `0x93` shown under Capture (moved out of the removed Display card) |
 | Recording time limits | Untested | config keys `0x82`, `0x83` |
-| Take photo | Untested | command `0xE1` |
-| Start / stop video recording | Untested | `0xE4` / `0xFB` TLV key `0x03` |
+| Take photo | Done | `0xE1`; hardware-confirmed working 2026-12-09 (single-frame command answered even before the fragment-size fix) |
+| Start / stop video recording | Done | `0xE4` / `0xFB`; hardware-confirmed working 2026-12-09 |
 | Wi-Fi Direct + RTSP live view | Untested | `0xE6` → `0xF2` → P2P → `0xE8`; Media3 RTSP over TCP |
 | Live snapshot to gallery | Untested | `PixelCopy` from the player surface into MediaStore |
 | Media catalogue + download | Untested | HTTP base from `0xE7`, catalogue parser, cancellable transfers |
