@@ -177,3 +177,43 @@ Fix:
 
 Prevention: Avoid nesting implicit `it` lambdas, verify Material 3 API names,
 and check `if/else` blocks for stray trailing commas before pushing.
+
+### 2026-12-09 – Media catalogue plain-text parsing swallowed by the JSON path
+
+Symptom: Run `48450424178` passed Kotlin compilation, then failed
+`:app:testDebugUnitTest` on exactly two tests:
+`MediaCatalogParserTest > excludes the catalogue file itself` (line 46) and
+`> plain text longer than the file name limit is ignored` (line 58). The next
+push (`48452233702`, with the text-push feature) failed on the same two tests
+only, confirming compilation and the new tests were clean.
+
+Evidence: Both inputs are plain text (`media.config\nclip.mp4` and a 300-char
+line), not JSON. `MediaCatalogParser.parse` ran
+`JSONTokener(raw).nextValue()` unconditionally and only fell back to line
+parsing when that threw.
+
+1. Why did plain text not reach the line parser? `JSONTokener.nextValue()`
+   accepts bare literals, so it returned the first line as a string instead of
+   throwing.
+2. Why did that break the `media.config` test? The JSON path received only
+   that first literal, filtered it out as the catalogue file, and returned an
+   empty list — a non-null result, so the line-parser fallback never ran and
+   `clip.mp4` on the second line was lost.
+3. Why did the over-length test fail? The JSON path had no name-length filter
+   (only the line parser capped at 255), so the 300-char literal passed
+   through as a file name.
+4. Why was the JSON path tried at all for non-JSON input? `parse` treated any
+   input as attempted JSON and used exceptions as the shape detector.
+5. Why did that go unnoticed? There was no local JVM/Android toolchain to run
+   the unit tests before CI (project rule: builds run on GitHub only), so the
+   first execution of these tests was the CI run itself.
+
+Root cause: shape detection by exception — `JSONTokener` is lenient enough to
+"succeed" on plain-text literals, which short-circuited the line parser and
+its filters.
+
+Fix: Only enter the JSON path when the trimmed input starts with `[` or `{`;
+start the shared 255-char name limit (`MAX_NAME_LENGTH`) in both paths.
+
+Prevention: Dispatch on the first significant character for multi-shape
+parsers, and keep shared filters in one place so both paths enforce them.

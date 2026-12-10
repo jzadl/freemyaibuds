@@ -16,7 +16,14 @@ object MediaCatalogParser {
         val trimmed = raw.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty()) return emptyList()
 
-        val fromJson = runCatching { parseJson(trimmed) }.getOrNull()
+        // Only '[' or '{' starts a JSON document. JSONTokener also accepts
+        // bare literals, which would swallow a plain-text catalogue (and its
+        // media.config / over-length filtering) into the JSON path.
+        val fromJson = if (trimmed.firstOrNull() == '[' || trimmed.firstOrNull() == '{') {
+            runCatching { parseJson(trimmed) }.getOrNull()
+        } else {
+            null
+        }
         if (fromJson != null) return fromJson
 
         return parseLines(trimmed)
@@ -30,7 +37,7 @@ object MediaCatalogParser {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .map { it.substringAfterLast('/').substringAfterLast('\\') }
-            .filter { it.isNotBlank() && !it.equals("media.config", ignoreCase = true) }
+            .filter { it.isNotBlank() && it.length <= MAX_NAME_LENGTH && !it.equals("media.config", ignoreCase = true) }
             .distinct()
             .take(MAX_FILES)
             .toList()
@@ -63,11 +70,12 @@ object MediaCatalogParser {
             .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("//") }
             .map { line -> line.removeSurrounding("\"").substringBefore('\t').substringBefore('|') }
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it.length <= 255 }
+            .filter { it.isNotEmpty() && it.length <= MAX_NAME_LENGTH }
             .filter { !it.equals("media.config", ignoreCase = true) }
             .distinct()
             .take(MAX_FILES)
             .toList()
 
     private const val MAX_FILES = 500
+    private const val MAX_NAME_LENGTH = 255
 }
