@@ -86,6 +86,16 @@ class GlassesRepository(
                         }
                     }
 
+                    CommandId.RTSP_URL -> {
+                        // Stock registers 0xEF as the RTSP address
+                        // notification (DefaultDeviceCommManager ->
+                        // wifiRtspAddress); 0xE8 is only the start request.
+                        val raw = message.payload.utf8Trimmed()
+                        val url = EndpointNormalizer.rtspUrl(raw)
+                        logDiagnostic("rtsp address notification raw=" + raw.take(64) + " parsed=" + url)
+                        if (url != null) _rtspUrl.value = url
+                    }
+
                     CommandId.WIFI_INFO -> {
                         // Stock ByteToIntegerPayloadHandler on 0xEC
                         // notifications publishes the Wi-Fi config state;

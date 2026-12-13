@@ -30,6 +30,7 @@ object CommandId {
     const val SET_WIFI_CONFIG = 0xE6
     const val WIFI_FILE_ADDRESS = 0xE7
     const val STREAM = 0xE8
+    const val RTSP_URL = 0xEF
     const val WIFI_DIRECT_ADDRESS = 0xF2
     const val RETRY_AUTH = 0xF4
     const val SET_CONFIG = 0xF7
