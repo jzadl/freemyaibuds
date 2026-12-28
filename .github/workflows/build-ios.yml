@@ -1,0 +1,70 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/build-ios.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ios/**"
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Configure Git SHA-256 object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Run iOS Unit Tests
+        working-directory: ios
+        run: |
+          SIM_ID=$(xcrun simctl list devices available 'iPhone' | grep -m1 -oE '[0-9A-F-]{36}')
+          xcodebuild test \
+            -project BetterGlasses.xcodeproj \
+            -scheme BetterGlasses \
+            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned Archive
+        working-directory: ios
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: |
+          xcodebuild archive \
+            -project BetterGlasses.xcodeproj \
+            -scheme BetterGlasses \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/BetterGlasses.xcarchive \
+            GIT_SHA="${GIT_SHA}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package sideloadable IPA
+        working-directory: ios
+        run: |
+          mkdir -p build/Payload
+          cp -R build/BetterGlasses.xcarchive/Products/Applications/*.app build/Payload/
+          cd build
+          zip -qry BetterGlasses-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: better-glasses-ios-ipa
+          path: ios/build/BetterGlasses-unsigned.ipa
