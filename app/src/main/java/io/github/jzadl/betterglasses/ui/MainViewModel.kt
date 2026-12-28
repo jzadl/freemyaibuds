@@ -363,8 +363,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
         liveJob = viewModelScope.launch {
             viewModelScope.launch { container.settings.setQuality(quality) }
             _state.update { it.copy(live = LiveState.Preparing("Preparing Wi-Fi Direct")) }
-            val session = ensureWifiSession(WifiSessionMode.RTSP, quality) { stage ->
+            var session = ensureWifiSession(WifiSessionMode.RTSP, quality) { stage ->
                 _state.update { it.copy(live = LiveState.Preparing(stage)) }
+            }
+            if (session is AppResult.Failure) {
+                logDiagnostic("live session failed: ${session.error}; retrying whole session after 6s")
+                _state.update { it.copy(live = LiveState.Preparing("Retrying Wi-Fi session")) }
+                kotlinx.coroutines.delay(6_000)
+                container.glasses.clearWifiSessionState()
+                container.wifi.removeGroup()
+                session = ensureWifiSession(WifiSessionMode.RTSP, quality) { stage ->
+                    _state.update { it.copy(live = LiveState.Preparing(stage)) }
+                }
             }
             if (session is AppResult.Failure) {
                 failLive(session.error)
@@ -402,8 +412,18 @@ class MainViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                 )
             }
-            val session = ensureWifiSession(WifiSessionMode.FILE) { stage ->
+            var session = ensureWifiSession(WifiSessionMode.FILE) { stage ->
                 _state.update { it.copy(media = it.media.copy(sessionStage = stage)) }
+            }
+            if (session is AppResult.Failure) {
+                _state.update { it.copy(media = it.media.copy(sessionStage = "Retrying Wi-Fi session")) }
+                logDiagnostic("media session failed: ${session.error}; retrying whole session after 6s")
+                kotlinx.coroutines.delay(6_000)
+                container.glasses.clearWifiSessionState()
+                container.wifi.removeGroup()
+                session = ensureWifiSession(WifiSessionMode.FILE) { stage ->
+                    _state.update { it.copy(media = it.media.copy(sessionStage = stage)) }
+                }
             }
             if (session is AppResult.Failure) {
                 failMedia(session.error)
