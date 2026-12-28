@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-09 (Wi-Fi session order corrected to stock: 0xE6 -> start-mode 0xE7/0xE8 -> 0xEC open gate -> 0xF2 -> P2P join; assembler resync + binary firmware + FlowRow layouts + media auto-sync landed; user-supplied logo set as launcher/onboarding icon. Hardware retest of Wi-Fi pending.)
+Last updated: 2026-12-13 (Wi-Fi round-trips proven on hardware: 0xE6→0xE7→0xEC/F2, P2P join, 0xE8 empty-payload fallback, RTSP URL now read from 0xEF stock notification. Commit 138eb82, Telegram 266. Hardware retest of media streaming pending user diagnostics.)
 
 This file is the single source of truth for what works, what is untested, and
 what is intentionally missing. A feature is only marked **Done** when it is
